@@ -1,0 +1,170 @@
+# AeroDock — Stage P1: Basic Dock
+
+You are continuing development of AeroDock, a native KDE Plasma 6 Dock.
+
+## 1. First: inspect the project
+
+Before writing any code:
+
+1. Read `PROJECT_SPEC.md`, `ROADMAP.md` and all relevant documentation in the repository.
+2. Inspect the completed P0 research results, including:
+   - API research;
+   - architecture diagram and architecture documentation;
+   - technical decisions;
+   - test plan;
+   - any PDF reports and source archives provided for P0.
+3. Compare the proposed architecture with the actual implementation requirements of KDE Plasma 6.
+
+### P0 readiness check
+
+Determine whether P0 provides enough verified information to begin P1.
+
+Pay particular attention to:
+- Plasma 6 and Qt 6 compatibility;
+- Plasmoid packaging and installation;
+- supported QML APIs;
+- application launching;
+- persistent configuration;
+- compatibility with Wayland.
+
+Do not assume that an API exists just because it appears in an old example or documentation for Plasma 5.
+
+If a critical architectural decision is unverified, investigate it before proceeding.
+
+If a blocker prevents implementation, document it and stop before writing dependent code. Otherwise, continue with P1.
+
+## 2. P1 objective — Basic Dock
+
+Implement the first working version of AeroDock.
+
+The result must be a functional, installable KDE Plasma 6 Plasmoid that provides a basic Dock.
+
+Prioritize reliability, simplicity and low resource consumption over visual effects.
+
+### Required functionality
+
+**A. Plasmoid foundation**
+- Create a valid Plasma 6 Plasmoid.
+- Follow the architecture approved during P0.
+- Ensure that it can be installed and loaded in KDE Plasma.
+- Provide a basic configuration structure.
+
+**B. Dock interface**
+- A horizontal Dock positioned at the bottom of the screen.
+- Centered content with width determined by its contents.
+- Floating appearance with a subtle background.
+- Configurable icon size and spacing.
+- Support light and dark themes where practical.
+- No complex animations or expensive visual effects at this stage.
+
+**C. Application launching**
+- Display a set of pinned applications.
+- Launch applications when their icons are clicked.
+- Use appropriate desktop application identifiers and supported KDE mechanisms.
+- Provide a way to pin and unpin applications.
+- Save the pinned applications between Plasma sessions.
+
+**D. Basic interaction**
+- Hover feedback.
+- Click handling.
+- Basic tooltips showing application names.
+- Reordering pinned applications, if it can be implemented reliably without compromising the core functionality.
+
+## 3. Scope limitations
+
+P1 is deliberately limited.
+
+Do NOT implement:
+- Full running-window management;
+- Window grouping;
+- Window previews;
+- Virtual desktop filtering;
+- Intelligent autohide;
+- Magnification or parabolic animations;
+- Complex Liquid Glass effects;
+- Advanced multi-monitor behavior.
+
+These features belong to later stages.
+
+Do not implement a fake version of a feature just to make the Dock appear complete.
+
+## 4. Performance requirements
+
+AeroDock should add as little overhead to Plasma Shell as reasonably possible.
+
+Requirements:
+- No unnecessary polling.
+- No permanently running timers without a clear reason.
+- No external runtime or separate background process unless P0 architecture explicitly requires it.
+- Avoid expensive blur, shadows and animations.
+- Avoid unnecessary QML object creation and redraws.
+- Keep the implementation simple and maintainable.
+
+Remember: a native Plasmoid still adds overhead to `plasmashell`. Do not claim zero resource consumption.
+
+## 5. Development workflow
+
+Work incrementally.
+
+1. Create the minimal valid Plasmoid.
+2. Verify that it installs and loads.
+3. Implement the basic Dock layout.
+4. Add pinned application icons.
+5. Implement application launching.
+6. Implement pinning, unpinning and persistent configuration.
+7. Add basic interaction and visual polish.
+8. Run all available tests and verify the package.
+
+After each meaningful step, check for errors before proceeding.
+
+Do not replace working project architecture without a documented technical reason.
+
+Do not introduce unnecessary dependencies.
+
+## 6. Documentation and GitHub
+
+Keep the repository organized.
+
+Update or create:
+- `README.md` — current project status and installation instructions;
+- `CHANGELOG.md` — changes made during P1;
+- `docs/architecture.md` — update if the implementation differs from P0;
+- `docs/technical-decisions.md` — record important implementation decisions;
+- `stages/P1-basic-dock.md` — mark completed requirements and remaining issues.
+
+Create a separate Git branch for P1. Do not commit directly to `main`.
+
+Do not delete or overwrite P0 research materials.
+
+## 7. Acceptance criteria
+
+P1 is complete only when:
+
+1. The Plasmoid installs successfully on KDE Plasma 6.
+2. It loads without QML or JavaScript errors.
+3. The Dock displays pinned applications.
+4. Clicking an icon launches the corresponding application.
+5. Applications can be pinned and unpinned.
+6. Pinned applications persist after restarting Plasma.
+7. The Dock remains usable on Wayland.
+8. There are no known critical crashes or functional blockers.
+9. Installation and testing instructions are documented.
+
+Do not mark a requirement as passed merely because the code appears to implement it. Distinguish between code inspection, automated testing and actual testing on the target desktop.
+
+## 8. Final report
+
+When finished, provide:
+
+1. P0 readiness assessment.
+2. Summary of implemented functionality.
+3. Repository structure and important changed files.
+4. Installation instructions specifically for Manjaro KDE Plasma 6 Wayland.
+5. Exact commands needed to build, install and test.
+6. Tests performed and their results.
+7. Known bugs and limitations.
+8. Remaining P1 tasks, if any.
+9. Git branch and commit information.
+10. Confirmation of whether P1 acceptance criteria have actually been met.
+
+Do not begin P2 until P1 has been reviewed and tested by the user on their machine.
