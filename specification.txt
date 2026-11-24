@@ -1,0 +1,347 @@
+# AeroDock — Project Specification
+
+## 1. Project Overview
+
+AeroDock is a lightweight, native application dock for KDE Plasma 6.
+
+The project aims to create a modern, elegant, highly customizable dock inspired by macOS, while preserving the native KDE experience and minimizing additional system resource consumption.
+
+AeroDock must be implemented as a native KDE Plasma Widget (Plasmoid), not as a standalone Electron, GTK, Python, or web application.
+
+The widget must integrate with Plasma Shell and use native KDE and Qt APIs wherever possible.
+
+### Target environment
+
+- Operating system: Manjaro Linux
+- Desktop environment: KDE Plasma 6
+- Display server: Wayland
+- UI framework: Qt 6
+- Main UI language: QML
+- Supporting logic: JavaScript and, only when necessary, C++
+- Window management: KDE Plasma APIs
+- Multiple virtual desktops: required
+- Multiple monitors: planned
+
+### Primary objectives
+
+1. Minimal CPU and RAM overhead.
+2. Reliable Wayland compatibility.
+3. Correct handling of multiple virtual desktops.
+4. Native KDE integration.
+5. Modern and customizable appearance.
+6. Stable operation during frequent desktop and window changes.
+
+Performance and reliability take precedence over decorative features.
+
+---
+
+## 2. Development Principles
+
+- Use public and supported KDE Plasma 6 APIs.
+- Verify all API names, methods, signals and properties against actual documentation and installed headers/source code.
+- Do not invent APIs.
+- Avoid deprecated Plasma 5 interfaces.
+- Prefer native Qt and KDE components.
+- Avoid unnecessary external dependencies.
+- Avoid separate background processes unless technically necessary.
+- Use event-driven architecture rather than polling.
+- Keep QML components modular.
+- Avoid unnecessary object creation and destruction.
+- Avoid continuous animations and timers.
+- Keep all configuration persistent.
+- Never sacrifice window-management correctness for visual simplicity.
+
+The application must remain a standard installable Plasma Widget.
+
+---
+
+## 3. Functional Requirements
+
+### 3.1 Application management
+
+AeroDock must support:
+
+- Pinned applications.
+- Launching applications.
+- Displaying running applications.
+- Pinning and unpinning applications.
+- Reordering pinned applications.
+- Displaying application icons from installed icon themes.
+- Grouping multiple windows belonging to the same application.
+- Switching between windows.
+- Context menus.
+- Visual indicators for running applications.
+
+Pinned applications must remain visible even when no windows belonging to them are open.
+
+Application identity and individual window identity must be treated separately.
+
+### 3.2 Window management
+
+The Dock must use appropriate KDE TaskManager APIs.
+
+It must support:
+
+- Window activation.
+- Window grouping.
+- Multiple windows of one application.
+- Window closing through context menus.
+- Window state changes.
+- Window lifecycle management.
+- Correct handling of minimized windows.
+- Correct handling of maximized and fullscreen windows.
+
+Avoid maintaining a second, inconsistent window-management system.
+
+### 3.3 Virtual desktops
+
+This is a critical requirement.
+
+The user regularly uses multiple KDE virtual desktops.
+
+Two modes must be available:
+
+**Current Desktop**
+- Display pinned applications.
+- Display applications with windows on the current virtual desktop.
+- Update the visible window set when the user switches desktops.
+- Correctly handle windows visible on all desktops.
+
+**All Desktops**
+- Display applications with windows on any virtual desktop.
+- Allow activation of windows belonging to other desktops.
+- Allow selecting between multiple windows of the same application.
+
+Additional requirements:
+
+- Do not duplicate pinned applications.
+- Do not create duplicate entries for windows visible on all desktops.
+- Correctly distinguish applications from individual windows.
+- Correctly handle rapid desktop switching.
+- Do not recreate the entire interface on every desktop change.
+- Do not retain references to destroyed windows.
+- Preserve application pinning and ordering.
+
+The implementation must distinguish virtual desktops from KDE Activities.
+
+### 3.4 Activities
+
+Support KDE Activities when possible.
+
+Do not treat Activities and virtual desktops as interchangeable concepts.
+
+If full Activities support is unavailable through suitable public APIs, document the limitation and implement a safe fallback.
+
+### 3.5 Visual behavior
+
+The Dock must support:
+
+- Centered floating layout.
+- Content-based width.
+- Bottom positioning.
+- Rounded corners.
+- Adjustable icon spacing.
+- Adjustable icon sizes.
+- Light and dark themes.
+- Translucent background.
+- Optional blur.
+- Optional shadows.
+- Adaptive layout.
+
+### 3.6 Animations
+
+Provide three icon interaction modes:
+
+1. No magnification.
+2. Subtle magnification.
+3. macOS-style parabolic magnification.
+
+Animations must be event-driven and optional.
+
+Avoid continuous animation loops.
+
+### 3.7 Visibility
+
+Provide:
+
+- Always visible.
+- Auto-hide.
+- Intelligent hide.
+
+Use appropriate Wayland-compatible Plasma integration.
+
+Do not depend on unsupported global mouse or keyboard interception.
+
+### 3.8 Multi-monitor support
+
+Provide an architecture that supports multiple displays.
+
+Requirements:
+
+- Select target monitor.
+- Detect monitor connection and disconnection.
+- Recalculate geometry.
+- Handle resolution and scaling changes.
+- Avoid accidental duplicate instances.
+
+Start with one monitor if necessary, but do not prevent future multi-monitor support.
+
+---
+
+## 4. Performance Requirements
+
+Performance is a primary product requirement.
+
+Use:
+
+- Event-driven updates.
+- Efficient QML models.
+- Icon caching.
+- Lazy resource loading where appropriate.
+- Minimal object creation.
+- Minimal JavaScript execution.
+- Short, optional animations.
+- Efficient rendering.
+- Existing Plasma infrastructure.
+
+Avoid:
+
+- Electron.
+- Chromium.
+- WebView.
+- Python background services.
+- Constant polling.
+- Unnecessary timers.
+- Continuous visual effects.
+- Repeated full-model reconstruction.
+- Unnecessary blur and shadows.
+
+Do not invent RAM or CPU measurements.
+
+Measure actual resource consumption during the final optimization phase.
+
+Distinguish the Dock's incremental resource consumption from the overall Plasma Shell process consumption.
+
+---
+
+## 5. Architecture
+
+The codebase must be modular.
+
+Suggested structure:
+
+AeroDock/
+- metadata.json
+- CMakeLists.txt
+- contents/
+  - ui/
+    - main.qml
+    - DockIcon.qml
+    - DockBackground.qml
+    - DockSettings.qml
+    - WindowMenu.qml
+  - config/
+    - main.xml
+- src/
+  - optional C++ components
+- tests/
+- docs/
+- README.md
+
+Adapt this structure to actual Plasma Widget packaging requirements.
+
+Do not introduce C++ unless it solves a concrete technical limitation or provides a meaningful performance or integration benefit.
+
+---
+
+## 6. Configuration
+
+Provide configurable settings for:
+
+- Icon size.
+- Icon spacing.
+- Background opacity.
+- Background color.
+- Blur.
+- Corner radius.
+- Shadows.
+- Animation mode.
+- Animation duration.
+- Visibility mode.
+- Desktop filtering mode.
+- Window grouping.
+- Monitor selection.
+- Activities integration.
+
+Configuration must persist across sessions and Plasma Shell restarts.
+
+---
+
+## 7. Reliability
+
+The application must handle:
+
+- Opening and closing windows.
+- Rapid virtual desktop switching.
+- Multiple windows of the same application.
+- Windows on all desktops.
+- Moving windows between desktops.
+- Plasma Shell restart.
+- Theme changes.
+- Screen resolution changes.
+- Monitor disconnection.
+- Application termination.
+- Changes to configuration during runtime.
+
+Prevent stale window references, duplicate entries, memory leaks and interface freezes.
+
+---
+
+## 8. Installation and Distribution
+
+The final product must be installable as a normal user-level KDE Plasma Widget.
+
+Provide:
+
+- Installation instructions for Manjaro.
+- Build instructions.
+- Dependencies.
+- Removal instructions.
+- Configuration documentation.
+- Troubleshooting instructions.
+
+Do not replace or modify system KDE components.
+
+---
+
+## 9. Development Roadmap
+
+The project is developed through seven independently verifiable stages:
+
+- P0: Research and architecture.
+- P1: Basic Dock.
+- P2: Window management.
+- P3: Virtual desktops and Activities.
+- P4: Animations and interactions.
+- P5: Design and settings.
+- P6: Optimization, testing and release.
+
+Each stage must produce a working or independently verifiable deliverable.
+
+Do not skip unresolved technical dependencies from earlier stages.
+
+---
+
+## 10. Quality Standards
+
+- No fabricated API calls.
+- No pseudocode in production functionality.
+- No critical TODO placeholders.
+- No undocumented dependencies.
+- No unnecessary architectural complexity.
+- No unsupported X11 assumptions.
+- No regressions in previously completed stages.
+
+All important implementation decisions must be documented.
+
+The project must prioritize stability, correctness, maintainability and performance.

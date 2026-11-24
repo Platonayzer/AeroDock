@@ -1,0 +1,21 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Email": "aerodock@example.com",
+                "Name": "AeroDock Project"
+            }
+        ],
+        "Category": "Windows and Tasks",
+        "Description": "Lightweight macOS-style application dock for KDE Plasma 6",
+        "Icon": "preferences-desktop-icons",
+        "Id": "com.aerodock.plasma",
+        "Name": "AeroDock",
+        "Version": "0.1.0",
+        "Website": "https://example.com/aerodock",
+        "BugReportUrl": "https://example.com/aerodock/issues",
+        "License": "GPL-2.0+"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

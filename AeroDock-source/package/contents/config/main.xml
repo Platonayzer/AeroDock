@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+                          http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+    <kcfgfile name=""/>
+
+    <!--
+        AeroDock configuration schema — P0 baseline.
+
+        Only the keys that the P0 skeleton actually consumes are declared
+        here (desktopFilterMode is read by main.qml). The full set of
+        keys from the project specification (icon size, spacing, opacity,
+        blur, animation mode, visibility mode, ...) is added stage by
+        stage together with the code that uses them, so that every key
+        is always backed by a real consumer.
+    -->
+
+    <group name="General">
+        <!-- 0 = all desktops, 1 = current desktop only -->
+        <entry name="desktopFilterMode" type="Int">
+            <default>0</default>
+        </entry>
+    </group>
+</kcfg>

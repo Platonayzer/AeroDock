@@ -1,0 +1,61 @@
+# AeroDock — Stage Implementation Task
+
+## Current stage: P0 — Research and Architecture
+
+You are implementing the AeroDock project.
+
+Read and follow the complete AeroDock Project Specification provided above.
+
+Your current task is to complete ONLY the specified development stage.
+
+### Current stage objectives
+
+[INSERT CURRENT STAGE OBJECTIVES]
+
+### Required deliverables
+
+[INSERT REQUIRED DELIVERABLES]
+
+### Acceptance criteria
+
+[INSERT ACCEPTANCE CRITERIA]
+
+### Development rules
+
+1. Inspect the current project files before modifying anything.
+2. Preserve existing working functionality.
+3. Do not rewrite completed stages without a technical reason.
+4. Verify the compatibility of every KDE and Qt API used.
+5. Do not invent methods, properties, signals or classes.
+6. Do not leave critical functionality as pseudocode.
+7. Keep the project installable after every applicable stage.
+8. Document technical decisions and limitations.
+9. Test all implemented functionality.
+10. Do not claim that something works unless it has actually been verified.
+
+### Workflow
+
+1. Analyze the current repository.
+2. Identify completed and missing functionality.
+3. Prepare an implementation plan.
+4. Implement the current stage.
+5. Build and install the project when applicable.
+6. Test the implementation.
+7. Fix all errors found.
+8. Update project documentation.
+9. Provide a concise completion report.
+
+### Final report
+
+At the end, provide:
+
+- Implemented features.
+- Files created or modified.
+- APIs and dependencies used.
+- Tests performed.
+- Test results.
+- Known limitations.
+- Installation or update instructions.
+- Remaining tasks.
+
+Do not start the next development stage until the current stage has been completed and its acceptance criteria have been checked.
