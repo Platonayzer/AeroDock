@@ -1,0 +1,21 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Email": "273357834+Platonayzer@users.noreply.github.com",
+                "Name": "Platonayzer"
+            }
+        ],
+        "Category": "Utilities",
+        "Description": "A lightweight, native macOS-style application dock for KDE Plasma 6",
+        "EnabledByDefault": true,
+        "Icon": "preferences-desktop",
+        "Id": "com.aerodock.plasma",
+        "License": "GPL-2.0-or-later",
+        "Name": "AeroDock",
+        "Version": "0.1.0",
+        "Website": "https://github.com/Platonayzer/AeroDock"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
