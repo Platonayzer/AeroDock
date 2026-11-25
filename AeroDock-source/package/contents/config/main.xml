@@ -1,25 +1,103 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!--
+    SPDX-FileCopyrightText: 2026 AeroDock contributors
+    SPDX-License-Identifier: GPL-2.0-or-later
+
+    AeroDock — KConfig XT schema (contents/config/main.xml).
+
+    Stage P0 ships the schema only; the entries are bound to the dock UI
+    in later stages. Access from QML via Plasmoid.configuration.<name>.
+    Numeric enum-like entries are documented inline; their value maps are
+    mirrored in docs/02-architecture.md (section "Configuration model").
+-->
 <kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
                           http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
-    <kcfgfile name=""/>
-
-    <!--
-        AeroDock configuration schema — P0 baseline.
-
-        Only the keys that the P0 skeleton actually consumes are declared
-        here (desktopFilterMode is read by main.qml). The full set of
-        keys from the project specification (icon size, spacing, opacity,
-        blur, animation mode, visibility mode, ...) is added stage by
-        stage together with the code that uses them, so that every key
-        is always backed by a real consumer.
-    -->
-
-    <group name="General">
-        <!-- 0 = all desktops, 1 = current desktop only -->
-        <entry name="desktopFilterMode" type="Int">
-            <default>0</default>
-        </entry>
-    </group>
+  <kcfgfile name=""/>
+  <group name="Appearance">
+    <entry name="iconSize" type="Int">
+      <label>Dock icon size in pixels.</label>
+      <default>48</default>
+      <min>16</min>
+      <max>128</max>
+    </entry>
+    <entry name="iconSpacing" type="Int">
+      <label>Horizontal spacing between dock icons in pixels.</label>
+      <default>8</default>
+      <min>0</min>
+      <max>64</max>
+    </entry>
+    <entry name="backgroundOpacity" type="Int">
+      <label>Background opacity in percent.</label>
+      <default>75</default>
+      <min>0</min>
+      <max>100</max>
+    </entry>
+    <entry name="backgroundColor" type="Color">
+      <label>Background color, used when themeMode is set to a fixed value.</label>
+      <default>#2a2a35</default>
+    </entry>
+    <entry name="themeMode" type="String">
+      <label>Color scheme handling: auto, light, dark or fixed.</label>
+      <default>auto</default>
+    </entry>
+    <entry name="blur" type="Bool">
+      <label>Request the desktop blur effect for the dock background.</label>
+      <default>true</default>
+    </entry>
+    <entry name="cornerRadius" type="Int">
+      <label>Corner radius of the dock background in pixels.</label>
+      <default>12</default>
+      <min>0</min>
+      <max>48</max>
+    </entry>
+    <entry name="shadows" type="Bool">
+      <label>Draw a drop shadow behind the dock background.</label>
+      <default>true</default>
+    </entry>
+  </group>
+  <group name="Behavior">
+    <entry name="animationMode" type="Int">
+      <label>Icon hover animation: 0 none, 1 subtle, 2 parabolic magnification.</label>
+      <default>1</default>
+      <min>0</min>
+      <max>2</max>
+    </entry>
+    <entry name="animationDuration" type="Int">
+      <label>Animation duration in milliseconds.</label>
+      <default>150</default>
+      <min>0</min>
+      <max>500</max>
+    </entry>
+    <entry name="visibilityMode" type="Int">
+      <label>Dock visibility: 0 always visible, 1 auto-hide, 2 intelligent hide.</label>
+      <default>0</default>
+      <min>0</min>
+      <max>2</max>
+    </entry>
+    <entry name="desktopFilterMode" type="Int">
+      <label>Virtual desktop filtering: 0 current desktop only, 1 all desktops.</label>
+      <default>0</default>
+      <min>0</min>
+      <max>1</max>
+    </entry>
+    <entry name="windowGrouping" type="Bool">
+      <label>Group multiple windows of the same application under one icon.</label>
+      <default>true</default>
+    </entry>
+    <entry name="targetScreen" type="String">
+      <label>Preferred screen name; empty string follows the primary screen.</label>
+      <default></default>
+    </entry>
+    <entry name="activitiesIntegration" type="Bool">
+      <label>Filter the dock contents by the current KDE Activity when supported.</label>
+      <default>true</default>
+    </entry>
+  </group>
+  <group name="Pinned">
+    <entry name="pinnedLaunchers" type="StringList">
+      <label>Launcher URLs of pinned applications, in display order.</label>
+    </entry>
+  </group>
 </kcfg>

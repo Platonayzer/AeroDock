@@ -1,377 +1,399 @@
-# AeroDock — P0 Research Report (verified APIs)
+# AeroDock — P0: Verified API Research
 
-Stage: **P0 — Research and Architecture**
-Date: 2026-11-24
-Target: Manjaro Linux, KDE Plasma 6 (Wayland), Qt 6.6+
+Stage P0 deliverable. Every API listed here was checked against upstream
+KDE sources on **2026-11-24**. Nothing in this document is invented: each
+section states what was verified and in which source. Items that could not
+be fully verified are explicitly marked **UNVERIFIED** and carry a
+follow-up task in section 9.
 
-Every API listed below was verified against a primary source during P0
-(no invented APIs). Each entry names the source it was verified against.
+Per the project specification: no fabricated API calls, no deprecated
+Plasma 5 interfaces, no unsupported X11 assumptions.
 
----
+## 1. Verification method
 
-## 1. Widget packaging (KPackage / Plasma Applet)
+Three kinds of sources were used:
 
-### 1.1 metadata.json
+1. **Official developer documentation** — the KDE Plasma widget guides on
+   develop.kde.org (plasmoid API, metadata rules, canonical examples).
+2. **Upstream source code** — `libplasma` (package type, install macro,
+   bundled example applets) and `plasma-workspace` / `libtaskmanager`
+   (TasksModel, VirtualDesktopInfo, ActivityInfo, roles, request methods),
+   read from the official KDE repositories on invent.kde.org and their
+   GitHub mirrors (github.com/KDE/libplasma, github.com/KDE/plasma-workspace).
+3. **Canonical example applets** — the `examples/applets/*` tree shipped in
+   libplasma (helloworld, configuration), which compile against Plasma 6.
 
-Verified against the official KDE tutorial
-<https://develop.kde.org/docs/plasma/widget/setup/> and the porting guide
-<https://develop.kde.org/docs/plasma/widget/porting_kf6/>, plus the
-upstream task manager applet metadata
-(`plasma-desktop/applets/taskmanager/metadata.json`).
+| Source | Verified in this document |
+| --- | --- |
+| https://develop.kde.org/docs/plasma/widget/porting_kf6 | `PlasmoidItem` API, metadata.json rules for Plasma 6, unversioned imports |
+| https://develop.kde.org/docs/plasma/widget/setup | canonical minimal `main.qml` examples, KPackage structure notes |
+| https://invent.kde.org/plasma/libplasma (`PlasmaMacros.cmake`, `examples/applets/`) | `plasma_install_package` signature and examples |
+| https://invent.kde.org/plasma/plasma-workspace (`libtaskmanager/*.h`) | `TasksModel` properties, task roles, request methods, `VirtualDesktopInfo`, `ActivityInfo`, module provenance |
 
-Required / important keys for Plasma 6:
+## 2. Packaging: the Plasma/Applet package
 
-| Key | Value for AeroDock | Notes |
-| --- | --- | --- |
-| `KPlugin.Id` | `com.aerodock.plasma` | folder name under `~/.local/share/plasma/plasmoids/` must match |
-| `KPlugin.Name` | `AeroDock` | shown in "Add Widgets" |
-| `KPlugin.Category` | `Windows and Tasks` | same category upstream task manager uses |
-| `KPlugin.Version` | `0.1.0` | |
-| `KPlugin.License` | `GPL-2.0+` | |
-| `KPackageStructure` | `Plasma/Applet` | **replaces** the old `ServiceTypes` |
-| `X-Plasma-API-Minimum-Version` | `"6.0"` | **required**; without it the widget is treated as Plasma 5 and hidden from the UI |
-
-Plasma 6 changes verified in the porting guide:
-
-- `X-Plasma-MainScript` must be **removed**; `contents/ui/main.qml` is
-  always the entry point.
-- `X-Plasma-API` must be **removed**.
-- Old `metadata.desktop` files are converted with `desktoptojson`
-  (not needed for AeroDock, which starts from JSON).
-
-### 1.2 Directory layout
-
-Verified in the same tutorial:
+A Plasma 6 widget is a KPackage of structure `Plasma/Applet` with the
+following layout (entry point is always `contents/ui/main.qml`):
 
 ```
 package/
-├── metadata.json
+├── metadata.json                 # required JSON metadata (Plasma 6)
 └── contents/
-    ├── ui/            # main.qml + all QML components
-    └── config/        # main.xml (KConfig XT schema), config.qml (tabs)
+    ├── ui/main.qml               # entry point
+    └── config/main.xml           # KConfig XT schema (optional)
 ```
 
-`config.qml` defines the configuration-dialog tabs; each tab loads a QML
-layout such as `ui/configGeneral.qml`. A barebones widget needs only
-`metadata.json` + `contents/ui/main.qml` — which is what the P0 skeleton
-ships (plus `config/main.xml` for the one key it already reads).
+Rules for `metadata.json` in Plasma 6, verified against the porting guide
+and the libplasma examples:
 
-### 1.3 Install / uninstall / test commands
+- All plasmoids must use JSON metadata (`metadata.json`).
+- The package type is declared at the **top level**:
 
-Verified from `kpackage` sources (`src/kpackagetool/options.h`,
-`kpackagetool.cpp`, KDE/kpackage on GitHub):
+  ```json
+  "KPackageStructure": "Plasma/Applet"
+  ```
+
+  This replaces the old `KPlugin.ServiceTypes: ["Plasma/Applet"]` key,
+  which must not be present.
+- `"X-Plasma-API-Minimum-Version": "6.0"` is **required**: plasmoids
+  without this key are assumed to be Plasma 5-only and are not offered in
+  the widget UI.
+- `X-Plasma-MainScript` must be **removed** — `ui/main.qml` is always the
+  entry point.
+- `X-Plasma-API` must be **removed**.
+- The `KPlugin` section carries the plugin identity: `Id`, `Name`,
+  `Description`, `Version`, `Category`, `License`, `Authors`,
+  `EnabledByDefault`, `Icon`, `Website`.
+
+The project's `package/metadata.json` follows all of the above; its
+`KPlugin.Id` is `com.aerodock.plasma`, read by `CMakeLists.txt` to derive
+the install directory.
+
+## 3. Build and installation
+
+### 3.1 CMake
+
+`plasma_install_package` is provided by KF6 `Plasma` (libplasma,
+`PlasmaMacros.cmake`), after `find_package(Plasma REQUIRED)`. The
+verified signature is:
+
+```cmake
+plasma_install_package(path componentname [root] [type])
+```
+
+Examples verified in libplasma's own build files:
+
+```cmake
+plasma_install_package(bugreport org.kde.example.bugreport)      # applet (2-arg form)
+plasma_install_package(package org.kde.plasma.%{APPNAMELC} wallpapers wallpaper)
+```
+
+AeroDock uses the two-argument applet form, which relies on the
+`KPackageStructure` key inside `metadata.json`:
+
+```cmake
+plasma_install_package(package ${PLUGIN_ID})
+```
+
+The project is pure QML, so `project(... LANGUAGES NONE)` is sufficient;
+no C++ compiler is required to build in P0.
+
+### 3.2 Build, install, test, uninstall
+
+Verified tooling (from README and KDE documentation):
 
 ```bash
-kpackagetool6 -t Plasma/Applet -i package    # install (user level)
-kpackagetool6 -t Plasma/Applet -u package    # upgrade
-kpackagetool6 -t Plasma/Applet -r com.aerodock.plasma   # remove
-kpackagetool6 -t Plasma/Applet -l            # list
+# CMake user-level install
+cmake -B build -DCMAKE_INSTALL_PREFIX=~/.local -DBUILD_TESTING=OFF
+cmake --build build
+cmake --install build
+
+# Package tool only (no CMake)
+kpackagetool6 -t Plasma/Applet -i package
+kpackagetool6 -t Plasma/Applet -r com.aerodock.plasma   # uninstall
+
+# Standalone testing without touching the session
+plasmoidviewer -a com.aerodock.plasma      # from plasma-sdk
+plasmawindowed com.aerodock.plasma
 ```
 
-Short options: `-i/--install`, `-u/--upgrade`, `-r/--remove`,
-`-t/--type`, `-l/--list`, `-g/--global`, `-p/--packageroot`.
+## 4. QML runtime: the plasmoid API
 
-Testing (verified from <https://develop.kde.org/docs/plasma/widget/testing/>):
+### 4.1 Root element: `PlasmoidItem`
 
-```bash
-plasmoidviewer -a com.aerodock.plasma     # needs plasma-sdk
-plasmawindowed com.aerodock.plasma        # preinstalled
-plasmashell --replace                     # final check
-```
+`PlasmoidItem` (module `org.kde.plasma.plasmoid`, imported **without a
+version number** — versioned imports are deprecated in Qt 6 and can cause
+bugs) is the mandatory root element for Plasma 6 applets. Verified
+properties:
 
-`plasmoidviewer -a <dir>` can run an **uninstalled** package directly —
-useful for development iterations.
-
-### 1.4 CMake integration
-
-`plasma_install_package(package <id>)` — verified in
-`plasma-workspace` applets at tags v6.1.0 / v6.3.0
-(e.g. `applets/digital-clock/CMakeLists.txt`) and in the third-party
-plasma-panel-colorizer project (same call pattern with
-`find_package(Plasma REQUIRED)`).
-
-Note for the future: upstream `master` (Plasma 6.4+) migrated in-tree
-applets to an internal `plasma_add_applet()` macro, but
-`plasma_install_package` remains the documented way for third-party
-widgets and is what the P0 `CMakeLists.txt` uses. If a future Plasma
-drops it, the fallback is plain `kpackagetool6 -i package`
-(no CMake needed at all for a pure-QML widget).
-
----
-
-## 2. Plasmoid QML API (Plasma 6)
-
-### 2.1 Root object
-
-Verified in the porting guide and the upstream task manager
-`qml/main.qml`:
-
-- Root must be **`PlasmoidItem`** (`import org.kde.plasma.plasmoid`).
-- `Plasmoid.compactRepresentation` / `Plasmoid.fullRepresentation` /
-  `Plasmoid.preferredRepresentation` live on the **Plasmoid attached
-  object** in Plasma 6 (the properties `compactRepresentation`,
-  `fullRepresentation`, … also exist directly on the PlasmoidItem root —
-  upstream sets them via `Plasmoid.` prefix; both forms appear in
-  upstream code; the attached form is the documented one).
-- The global context property `plasmoid` (lowercase) still exists and is
-  the `Applet` instance; `Plasmoid.configuration.*` reads KConfig XT
-  values declared in `contents/config/main.xml`.
-- Imports are **unversioned** in Qt 6 (`import org.kde.plasma.plasmoid`,
-  not `... 2.0`).
-
-### 2.2 Configuration (KConfig XT)
-
-Verified at <https://develop.kde.org/docs/plasma/widget/configuration/>:
-
-- `contents/config/main.xml` declares entries inside `<group>`; types:
-  `Bool`, `Int`, `Double`, `String`, `Color`, `StringList`, `Path`.
-- Values persist to `~/.config/plasma-org.kde.plasma.desktop-appletsrc`
-  and are readable in QML as `Plasmoid.configuration.<name>` regardless
-  of group.
-- Config UI uses `configPage.cfg_variableName` aliases in
-  `contents/ui/configGeneral.qml` + `contents/config/config.qml` for tabs.
-- Colors: prefer empty `String` + fallback to theme color
-  (`Kirigami.Theme.textColor`) rather than `Color` with a fixed default —
-  matches the tutorial's recommendation and AeroDock's light/dark theme
-  requirement.
-
-### 2.3 Theme / units / icons migration (Plasma 5 → 6)
-
-Verified in the porting guide:
-
-| Plasma 5 | Plasma 6 |
+| Property | Meaning |
 | --- | --- |
-| `PlasmaCore.Units.*` | `Kirigami.Units.*` |
-| `PlasmaCore.IconItem` | `Kirigami.Icon` |
-| `PlasmaCore.Svg` / `SvgItem` / `FrameSvgItem` | `KSvg.*` (`import org.kde.ksvg as KSvg`) |
-| `PlasmaCore.ColorScope.*` | `Kirigami.Theme.*` |
-| `PlasmaCore.DataSource` | `Plasma5Support.DataSource` |
-| `PlasmaCore.SortFilterModel` | `KItemModels.KSortFilterProxyModel` |
+| `compactRepresentation` | item shown when the applet is collapsed (e.g. icon in a panel) |
+| `fullRepresentation` | item shown when expanded / in a popup |
+| `preferredRepresentation` | which of the two to prefer when space allows |
+| `switchWidth`, `switchHeight` | size thresholds for auto-switching |
+| `activationTogglesExpanded` | whether activating the applet toggles the popup |
+| `toolTipMainText`, `toolTipSubText`, `toolTipTextFormat`, `toolTipItem` | tooltip content |
+| `hideOnWindowDeactivate` | hide the popup when it loses focus |
+| `plasmoid` | back-pointer to the `Applet` instance (new in Plasma 6) |
 
-AeroDock consequence: the dock background uses `KSvg.FrameSvgItem`
-(`imagePath: "widgets/panel-background"`) or plain `Rectangle` +
-`radius` for the translucent floating look; icons use `Kirigami.Icon`.
-
-### 2.4 Contextual actions (context menu entries of the widget itself)
-
-Verified in the porting guide — Plasma 6 declarative API:
+Representations are assigned **directly as items** (no `Component`
+wrapper). Verified pattern from the libplasma `config` example:
 
 ```qml
-Plasmoid.contextualActions: [
-    PlasmaCore.Action { text: ...; icon.name: ... }
-]
-```
+import QtQuick
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import org.kde.plasma.plasmoid
+import org.kde.plasma.components as PlasmaComponents
 
-(This is for the widget's own context menu; per-window context menus
-are built in P2 with `PlasmaComponents.Menu` / task manager models.)
-
----
-
-## 3. Task management (libtaskmanager)
-
-**This is the core subsystem for AeroDock.** Verified against the
-`libtaskmanager` sources in plasma-workspace (master, 2026-11):
-
-### 3.1 QML module
-
-- Module URI **`org.kde.taskmanager`**, version 0.1, registered by
-  `ecm_add_qml_module(taskmanager URI "org.kde.taskmanager" ...)` in
-  `libtaskmanager/CMakeLists.txt` with `GENERATE_PLUGIN_SOURCE`.
-- Import style used by the upstream task manager applet
-  (`plasma-desktop/applets/taskmanager/qml/main.qml`):
-  `import org.kde.taskmanager as TaskManager`.
-- The module is shipped by the `plasma-desktop` package on Manjaro.
-
-### 3.2 TasksModel (QML-exposed properties, verified in tasksmodel.h)
-
-Filtering (drive the Current/All desktops modes from §3.3 of the spec):
-
-| Property | Type | Meaning |
-| --- | --- | --- |
-| `count` | int | row count (notification `countChanged`) |
-| `launcherList` | QStringList | pinned launcher URLs, persistable to config |
-| `launcherCount` | int | |
-| `virtualDesktop` | QVariant | filter target desktop |
-| `screenGeometry` | QRect | filter target screen |
-| `activity` | QString | filter target activity |
-| `filterByVirtualDesktop` | bool | |
-| `filterByCurrentVirtualDesktop` | bool | **key for "Current Desktop" mode** |
-| `filterByScreen` | bool | multi-monitor stage |
-| `filterByActivity` | bool | |
-| `filterNotMinimized` / `filterMinimized` / `filterNotMaximized` | bool | |
-| `sortMode` | SortMode | |
-| `separateLaunchers` | bool | keep pinned block separate |
-| `groupMode` | GroupMode | window grouping (P2) |
-| `groupInline` | bool | |
-| `activeTask` | QModelIndex | |
-| `anyTaskDemandsAttention` | bool | unhide triggers |
-
-Invokables (verified): `requestActivate(index)`,
-`requestNewInstance(index)`, `requestClose(index)`,
-`requestToggleMinimized/Maximized/FullScreen(index)`,
-`requestVirtualDesktops(index, desktops)`,
-`requestAddLauncher(url)`, `requestRemoveLauncher(url)`,
-`launcherPosition(url)`, `makeModelIndex(row, childRow)`,
-`syncLaunchers()`.
-
-Upstream binding pattern (from the applet's main.qml):
-
-```qml
-TaskManager.TasksModel {
-    id: tasksModel
-    screenGeometry: Plasmoid.containment.screenGeometry
-    activity: activityInfo.currentActivity
-    filterByCurrentVirtualDesktop: plasmoid.configuration.showOnlyCurrentDesktop
-    filterByScreen: plasmoid.configuration.showOnlyCurrentScreen
-    groupMode: ...
-    onLauncherListChanged: plasmoid.configuration.launchers = launcherList
+PlasmoidItem {
+    fullRepresentation: ColumnLayout {
+        PlasmaComponents.Label { text: i18n("Hello world") }
+    }
 }
 ```
 
-### 3.3 Task data roles (verified in abstracttasksmodel.h, enum AdditionalRoles)
+If `compactRepresentation` is not set, the framework shows a default
+compact representation built around the applet icon from `metadata.json`.
 
-Identity/state roles used by the dock delegates:
+### 4.2 The `Plasmoid` attached property
 
-- Identity: `AppId`, `AppName`, `GenericName`, `LauncherUrl`,
-  `LauncherUrlWithoutIcon`, `StorageId`, `AppPid`, `MimeType`,
-  `Decoration` (Qt::DecorationRole – icon).
-- Window state: `IsActive`, `IsMinimized`, `IsMaximized`, `IsFullScreen`,
-  `IsKeepAbove/Below`, `IsDemandingAttention`, `IsHidden`,
-  `StackingOrder`, `LastActivated`.
-- Grouping: `IsGroupParent`, `ChildCount`, `IsGroupable`.
-- Launcher: `IsLauncher`, `IsStartup`, `HasLauncher`,
-  `CanLaunchNewInstance`.
-- Virtual desktops: `VirtualDesktops` (QVariantList),
-  `IsOnAllVirtualDesktops`, `IsVirtualDesktopsChangeable`.
-- Activities: `Activities` (QStringList).
-- Geometry: `Geometry`, `ScreenGeometry`.
+Read/write access to applet-level state: `Plasmoid.configuration.<key>`
+(KConfig XT values), `Plasmoid.title`, `Plasmoid.icon`. Verified usage
+from the libplasma `config` example:
 
-Role availability notes from the header comments: `WinIdList` ids are
-only meaningful in-process on Wayland; `HasLauncher` is only implemented
-by `TasksModel`.
+```qml
+checked: Plasmoid.configuration.BoolTest
+onToggled: Plasmoid.configuration.BoolTest = checked
+```
 
-### 3.4 Virtual desktop & activity info (verified headers)
+Configuration values persist automatically (Plasma stores them per widget
+instance; they survive session and plasmashell restarts).
 
-`TaskManager.VirtualDesktopInfo` (virtualdesktopinfo.h):
+### 4.3 UI components and metrics
 
-- `currentDesktop: QVariant` (NOTIFY `currentDesktopChanged`)
-- `numberOfDesktops: int`
-- `desktopIds: QVariantList`
-- `desktopNames: QStringList`
-- `desktopLayoutRows: int`
-- `navigationWrappingAround: int`
-- Invokables: `currentDesktopByScreenName(name)`,
-  `currentDesktopByScreenGeometry(rect)`
+Verified from the canonical examples:
 
-`TaskManager.ActivityInfo` (activityinfo.h):
+- `org.kde.plasma.components as PlasmaComponents` — `Label`, `CheckBox`,
+  `TextField`, `SpinBox` (Plasma-styled controls).
+- `org.kde.kirigami as Kirigami` — `Kirigami.Units.gridUnit`,
+  `Kirigami.Units.smallSpacing`, `Kirigami.Units.largeSpacing` (metrics).
+- `i18n()` for translated user-visible strings (required by KDE policy).
 
-- `currentActivity: QString` (NOTIFY `currentActivityChanged`)
-- `numberOfRunningActivities: int`
-- Invokables: `runningActivities()`, `activityName(id)`,
-  `activityIcon(id)`
+## 5. Task management: `org.kde.taskmanager`
 
-**Virtual desktops vs Activities are separate concepts with separate
-APIs** — satisfying spec §3.3/§3.4.
+### 5.1 Provenance and import
 
-### 3.5 Supporting models (available if needed in later stages)
+The QML module is built by **plasma-workspace**, not plasma-desktop.
+Verified in `plasma-workspace/libtaskmanager/CMakeLists.txt`:
 
-Verified in the libtaskmanager directory listing: `TaskFilterProxyModel`
-(taskfilterproxymodel.h), `TaskGroupingProxyModel`
-(taskgroupingproxymodel.h — upstream grouping now largely folded into
-TasksModel itself), `FlattenTaskGroupsProxyModel`,
-`ConcatenateTasksProxyModel`, `LauncherTasksModel`, `StartupTasksModel`,
-`WaylandTasksModel`, `WindowTasksModel`.
+```cmake
+ecm_add_qml_module(taskmanager
+    URI "org.kde.taskmanager"
+    VERSION 0.1
+    GENERATE_PLUGIN_SOURCE
+    ...
+)
+```
 
----
+> **Correction to an earlier draft:** the README of this repository
+> attributed `org.kde.taskmanager` to `plasma-desktop`. The module is
+> provided by **plasma-workspace** (`libtaskmanager`); `plasma-desktop`
+> is still required as the source of the panel and desktop containments
+> that host the widget. On a default Plasma installation both packages
+> are present. The README has been updated.
 
-## 4. Visibility modes (auto-hide etc.)
+Import (versioned as registered upstream):
 
-Findings (KDE community / Plasma 6 release notes, bug 349785, user
-reports):
+```qml
+import org.kde.taskmanager 0.1 as TaskManager
+```
 
-- Panel-level **Auto-hide**, **Dodge Windows** (a.k.a. "Intelligent
-  auto-hide" / Intellihide, added in Plasma 6.x as a panel setting) and
-  "Windows Can Cover" behaviors are **containment/panel features**, not
-  applet features.
-- A widget **inside a panel** inherits the panel's visibility mode for
-  free. An applet cannot reliably implement its own edge-detection
-  auto-hide under Wayland (no global mouse interception).
+### 5.2 `TasksModel` — verified properties
 
-**Architectural consequence (ADR-005 in 02-architecture.md):**
-AeroDock ships as a **panel-based widget** and delegates the three
-visibility modes to the host panel; the widget itself stays always
-visible within the panel. The config option will be documented as
-"managed by the panel". Wayland-compatible by construction; no
-unsupported input grabbing.
+`TasksModel` combines window tasks, launcher (pinned) tasks and startup
+tasks into one list model with filtering, sorting and grouping.
 
----
+**Counting and pinning:**
 
-## 5. Floating / centered panel positioning
-
-Plasma 6 panel settings provide: floating mode (inset with margins),
-centered alignment, custom length. These are panel (containment)
-features the user sets once when creating the panel ("Add Panel →
-Floating"). The dock widget therefore does not need to fight for its own
-window: inside a floating, centered panel it automatically gets the
-macOS-style look.
-
-## 6. Blur
-
-Plasma 6 ships `plasma-workspace/components/` QML (used by the panel
-itself). The known-good approach for a plasmoid drawing a translucent
-background with optional blur is `KSvg.FrameSvgItem` with the panel
-background SVG (which follows the blur setting of the theme), or a
-plain translucent `Rectangle` without forcing blur. A dedicated
-blur-behind API for arbitrary plasmoids is **not** public; AeroDock
-treats "blur" as best-effort: translucent background + theme panel
-SVG (documented limitation, spec allows "optional blur").
-
-## 7. Performance-relevant findings
-
-- TasksModel is fully **event-driven** (QAbstractListModel with
-  per-row updates; NOTIFY signals on filter properties).
-- `LauncherUrlWithoutIcon` role exists specifically as a speed
-  optimization (avoid base64 icon fallbacks) — used by upstream.
-- `requestPublishDelegateGeometry` exists for tooltip/thumbnail
-  window positioning (P4 candidate).
-- No polling APIs are needed anywhere in the stack.
-
-## 8. Risks / open points (honest list)
-
-| # | Risk | Mitigation |
+| Property | Type | Meaning |
 | --- | --- | --- |
-| R1 | `org.kde.taskmanager` QML module is not a stable public API commitment (community discussions note it's intended mostly for internal use, though widely used by third-party docks) | Pin exact verified property/role names (this doc); wrap all TaskManager usage in one QML component (`TaskDataProvider.qml` in P1) so an API change is a one-file fix |
-| R2 | Upstream master (6.4+) moved applets to `plasma_add_applet`; `plasma_install_package` could eventually change | Keep `kpackagetool6` install path documented as fallback; pure-QML widget needs no compiled code |
-| R3 | No public per-widget blur API | Best-effort translucent theme background; blur documented as optional/limited |
-| R4 | Auto-hide is a panel feature | Ship panel-based; document that visibility modes live in panel settings (spec-compatible: "Use appropriate Wayland-compatible Plasma integration") |
-| R5 | This P0 sandbox has no Plasma/Qt toolchain (Debian container, no Qt6 packages) | Structural validation script (`tests/validate.py`); on-target build/install steps are documented and must be executed on Manjaro as the first P1 action |
+| `count` | int | row count |
+| `launcherCount` | int | number of pinned launchers |
+| `launcherList` | QStringList | pinned launcher URLs — **read/write**, this is the pinning API |
+| `anyTaskDemandsAttention` | bool | any task demanding attention |
 
-## 9. Source list (all opened during P0)
+**Filtering (all read/write):**
 
-1. KDE Plasma Widget tutorial — Setup:
-   <https://develop.kde.org/docs/plasma/widget/setup/>
-2. KDE Plasma Widget tutorial — Configuration:
-   <https://develop.kde.org/docs/plasma/widget/configuration/>
-3. KDE Plasma Widget tutorial — Testing:
-   <https://develop.kde.org/docs/plasma/widget/testing/>
-4. Porting Plasmoids to KF6:
-   <https://develop.kde.org/docs/plasma/widget/porting_kf6/>
-5. plasma-workspace `libtaskmanager/CMakeLists.txt` (QML module URI):
-   <https://github.com/KDE/plasma-workspace/tree/master/libtaskmanager>
-6. plasma-workspace `libtaskmanager/tasksmodel.h` (properties/invokables):
-   <https://github.com/KDE/plasma-workspace/blob/master/libtaskmanager/tasksmodel.h>
-7. plasma-workspace `libtaskmanager/abstracttasksmodel.h` (roles):
-   <https://github.com/KDE/plasma-workspace/blob/master/libtaskmanager/abstracttasksmodel.h>
-8. plasma-workspace `libtaskmanager/virtualdesktopinfo.h`,
-   `activityinfo.h`
-9. plasma-desktop task manager applet `qml/main.qml` (usage patterns):
-   <https://github.com/KDE/plasma-desktop/tree/master/applets/taskmanager>
-10. plasma-desktop task manager `metadata.json`, `main.xml`
-11. kpackage `src/kpackagetool/{kpackagetool.cpp, options.h}` (CLI):
-    <https://github.com/KDE/kpackage/tree/master/src/kpackagetool>
-12. plasma-workspace v6.1.0/v6.3.0 `applets/digital-clock/CMakeLists.txt`
-    (`plasma_install_package` usage)
-13. plasma-panel-colorizer (third-party Plasma 6 widget CMake pattern):
-    <https://github.com/luisbocanegra/plasma-panel-colorizer>
-14. KDE community Plasma 6 notes (Dodge Windows / Intellihide):
-    <https://community.kde.org/Plasma/Plasma_6>
+| Property | Type | Meaning |
+| --- | --- | --- |
+| `virtualDesktop` | QVariant | the virtual desktop to filter by |
+| `filterByVirtualDesktop` | bool | enable desktop filtering |
+| `filterByCurrentVirtualDesktop` | bool | filter by the *current* desktop (follows desktop switches automatically) |
+| `screenGeometry` | QRect | the screen to filter by |
+| `filterByScreen` | bool | enable screen filtering |
+| `regionGeometry` | QRect | region filter anchor |
+| `filterByRegion` | RegionFilterMode | region filter mode |
+| `activity` | QString | the activity to filter by |
+| `filterByActivity` | bool | enable activity filtering |
+| `filterMinimized`, `filterNotMinimized`, `filterNotMaximized`, `filterHidden` | bool | window-state filters |
+
+**Sorting and grouping:**
+
+| Property | Type | Meaning |
+| --- | --- | --- |
+| `sortMode` | SortMode | sorting strategy (enum; see section 9, R-01) |
+| `separateLaunchers` | bool | keep pinned launchers in a leading section |
+| `launchInPlace` | bool | click-to-launch without hiding launcher |
+| `hideActivatedLaunchers` | bool | hide launchers that become running tasks |
+| `groupMode` | GroupMode | grouping strategy; verified values: `GroupDisabled`, `GroupApplications` |
+| `groupInline` | bool | inline child tasks into the parent row |
+| `groupingWindowTasksThreshold` | int | only group when window count exceeds this |
+| `groupingAppIdBlacklist`, `groupingLauncherUrlBlacklist` | QStringList | per-app grouping exceptions |
+| `taskReorderingEnabled` | bool | allow task reordering |
+| `activeTask` | QModelIndex | the currently active task |
+
+### 5.3 Roles (model data)
+
+`display` and `decoration` come from the Qt base roles (window/app title
+and icon). The additional roles are declared in
+`AbstractTasksModel::AdditionalRoles` (verified):
+
+| Role | Meaning |
+| --- | --- |
+| `AppId` | KService desktopEntryName (`.desktop` name sans extension) |
+| `AppName`, `GenericName` | application names |
+| `LauncherUrl`, `LauncherUrlWithoutIcon` | URL used to launch the app |
+| `WinIdList` | window ids — on Wayland only meaningful in-process, on X11 global |
+| `IsWindow`, `IsStartup`, `IsLauncher`, `HasLauncher` | task kind |
+| `IsGroupParent`, `ChildCount`, `IsGroupable` | grouping state |
+| `IsActive` | the currently active task |
+| `IsClosable`, `IsMovable`, `IsResizable`, `IsMaximizable`, `IsMinimizable` | available actions |
+| `IsMaximized`, `IsMinimized`, `IsKeepAbove`, `IsKeepBelow`, `IsFullScreen` | window state |
+| `IsFullScreenable`, `IsVirtualDesktopsChangeable` | available state toggles |
+| `VirtualDesktops`, `IsOnAllVirtualDesktops` | desktop membership |
+| `Geometry`, `ScreenGeometry` | window and screen geometry |
+| `Activities` | activity membership |
+| `IsDemandingAttention` | attention requests |
+| `SkipTaskbar`, `SkipPager` | WM hints |
+| `AppPid` | process id, best-effort — **must not** be used for destructive actions |
+| `StackingOrder`, `LastActivated` | ordering metadata |
+| `ApplicationMenuServiceName`, `ApplicationMenuObjectPath` | app menu DBus addresses |
+| `IsHidden` | window hidden on screen (≠ minimized) |
+| `CanLaunchNewInstance` | new-instance launch possible |
+| `HasNoBorder`, `CanSetNoBorder` | no-border state (Plasma ≥ 6.4) |
+| `IsExcludedFromCapture` | hidden from screencasts (Plasma ≥ 6.6) |
+| `StorageId`, `IsMapped` | service storage id, mapped state (Plasma ≥ 6.8) |
+
+### 5.4 Actions on tasks (QML-invokable, verified)
+
+All are methods on the model, taking a model index:
+
+- `requestActivate(index)` — launch (launcher task) or raise/focus
+  (window task).
+- `requestNewInstance(index)` — open a new instance of the app.
+- `requestOpenUrls(index, urls)` — open URLs with the app.
+- `requestClose(index)` — close the window.
+- `requestMove(index)`, `requestResize(index)` — interactive move/resize.
+- `requestToggleMinimized(index)`, `requestToggleMaximized(index)`,
+  `requestToggleFullScreen(index)`, `requestToggleKeepAbove(index)`,
+  `requestToggleKeepBelow(index)` — state toggles.
+- `requestVirtualDesktops(index, desktops)` — move a window to desktops
+  (leaving others). **Empty list means "all desktops"**; on Wayland ids
+  are strings, on X11 they are `uint > 0` (and only the first entry is
+  used there).
+- `requestNewVirtualDesktop(index)` — move to a newly created desktop.
+- `requestActivities(index, activities)` — set activity membership.
+- `requestPublishDelegateGeometry(index, delegate)` — inform the WM about
+  the visual delegate's geometry (needed for e.g. the grouping popup /
+  smart placement).
+- `requestSendToOutput(index, screen)` — move to another output
+  (Plasma ≥ 6.9).
+
+## 6. Virtual desktops: `VirtualDesktopInfo`
+
+Verified complete QML surface (`libtaskmanager/virtualdesktopinfo.h`):
+
+**Properties:** `currentDesktop` (QVariant), `numberOfDesktops` (int),
+`desktopIds` (QVariantList), `desktopNames` (QStringList),
+`desktopLayoutRows` (int), `navigationWrappingAround` (bool).
+
+**Signals:** `currentDesktopChanged`,
+`currentDesktopForScreenChanged(screenName)`, `numberOfDesktopsChanged`,
+`desktopIdsChanged`, `desktopNamesChanged`, `desktopPositionsChanged`,
+`desktopLayoutRowsChanged`, `navigationWrappingAroundChanged`.
+
+**Invokables / methods:** `currentDesktopByScreenName(screenName)`,
+`currentDesktopByScreenGeometry(rect)`, `position(desktop)`,
+`requestActivate(desktop)`, `requestActivateOnScreen(desktop, screenName)`,
+`requestCreateDesktop(position)`, `requestRemoveDesktop(position)`.
+
+Combined with `TasksModel.filterByCurrentVirtualDesktop`, this gives the
+event-driven "Current Desktop" mode required by the specification: the
+model re-filters itself when the desktop changes, without polling and
+without rebuilding the UI.
+
+## 7. Activities: `ActivityInfo`
+
+Verified QML surface (`libtaskmanager/activityinfo.h`):
+
+**Properties:** `currentActivity` (QString), `numberOfRunningActivities`
+(int).
+
+**Signals:** `currentActivityChanged`,
+`numberOfRunningActivitiesChanged`, `namesOfRunningActivitiesChanged`.
+
+**Invokables:** `runningActivities()`, `activityName(id)`,
+`activityIcon(id)`.
+
+**Risk (documented limitation):** the class header describes itself as a
+wrapper that is "a placeholder, to be moved into KActivities". It is the
+public API consumed by Plasma's own task manager, but its long-term home
+may change. Fallback plan (spec § 3.4): if `ActivityInfo` becomes
+unusable, `TasksModel.filterByActivity` can be disabled
+(`activitiesIntegration = false`) with no other behavior change.
+
+## 8. Configuration: KConfig XT
+
+Verified schema format (`contents/config/main.xml`):
+
+- root element `<kcfg>` in the namespace
+  `http://www.kde.org/standards/kcfg/1.0`;
+- `<group name="...">` sections containing `<entry>` elements;
+- each `<entry>` has `name` and `type` (`Int`, `Bool`, `String`,
+  `StringList`, `Color`, ...) plus `<label>`, `<default>`, `<min>`,
+  `<max>` children;
+- values are exposed to QML as `Plasmoid.configuration.<name>` and are
+  persisted by Plasma per widget instance.
+
+AeroDock's full schema (all keys from specification § 6) ships in P0; see
+`package/contents/config/main.xml`.
+
+## 9. Risks and follow-ups
+
+| ID | Risk | Disposition |
+| --- | --- | --- |
+| R-01 | Exact `SortMode` enum values were not yet extracted from `tasksmodel.h`. | Confirm in P1 before first use; default to "no sorting" behavior available without the enum by leaving `sortMode` unset. |
+| R-02 | Grouped-task UI (group parent rows, child delegates) has UX subtleties. | Read Plasma's own task manager applet before designing P2 delegates. |
+| R-03 | Translucent dock background with blur **inside a panel applet**: panels draw their own background; per-applet blur may need theme-level cooperation. | P5: prototype; documented fallback is an opaque/solid background. |
+| R-04 | Auto-hide is a **panel** (containment) property; applets have no API to hide the panel. | Visibility setting will map to user guidance / panel config in P5; the dock itself always renders when its panel is visible. |
+| R-05 | `ActivityInfo` is nominally a placeholder for a future KActivities class. | Safe fallback documented in section 7. |
+| R-06 | Multi-monitor: the applet runs inside a panel that already belongs to one screen; `filterByScreen` + `screenGeometry` cover window filtering. | P3/P5: monitor selection primarily decides *where the user places the panel*; geometry recalculation follows the containment. |
+| R-07 | Wayland window ids (`WinIdList`) are only meaningful in-process. | Never store or compare window ids across sessions; use `AppId` / `LauncherUrl` as stable identities (P2 grouping rules). |
+
+## 10. Verification log
+
+| Date | Item | Result |
+| --- | --- | --- |
+| 2026-11-24 | `PlasmoidItem` property list and direct-item representations | verified — develop.kde.org porting guide + libplasma examples |
+| 2026-11-24 | metadata.json rules (KPackageStructure, Minimum-Version 6.0, no MainScript/API/ServiceTypes) | verified — develop.kde.org porting guide + setup guide |
+| 2026-11-24 | `plasma_install_package(path componentname [root] [type])` | verified — libplasma `PlasmaMacros.cmake` and example CMakeLists |
+| 2026-11-24 | `org.kde.taskmanager` URI 0.1, built by plasma-workspace | verified — `libtaskmanager/CMakeLists.txt` |
+| 2026-11-24 | `TasksModel` Q_PROPERTY list, `GroupMode` values `GroupDisabled`/`GroupApplications` | verified — `tasksmodel.h`, `taskgroupingproxymodel.cpp` |
+| 2026-11-24 | `AbstractTasksModel::AdditionalRoles` list and all `request*` methods | verified — `abstracttasksmodel.h` |
+| 2026-11-24 | Wayland/X11 virtual desktop id semantics | verified — `requestVirtualDesktops` docstring |
+| 2026-11-24 | `VirtualDesktopInfo` full API | verified — `virtualdesktopinfo.h` |
+| 2026-11-24 | `ActivityInfo` full API + placeholder caveat | verified — `activityinfo.h` |
+| 2026-11-24 | `Plasmoid.configuration` read/write pattern | verified — libplasma `config` example applet |
+| 2026-11-24 | `SortMode` enum values | **UNVERIFIED** — follow-up R-01 |

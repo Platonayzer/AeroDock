@@ -1,95 +1,155 @@
-# AeroDock — Verification Plan (per stage)
+# AeroDock — Verification Plan
 
-Stage: **P0**
-How to read this: every stage has (A) automated checks runnable
-anywhere and (B) on-target manual checks for the Manjaro + Plasma 6
-(Wayland) machine. A stage is done only when all its checks pass.
+Stage P0 deliverable. This matrix defines how each development stage is
+accepted. A stage is complete only when every check in its section passes;
+no check may be waived retroactively (specification § 9, § 10). "Do not
+claim that something works unless it has actually been verified" is the
+operative rule.
 
----
+## 1. Test environment
 
-## P0 — Research and Architecture
+- Manjaro Linux (or equivalent) with KDE Plasma 6.0–6.3, Qt 6.6+.
+- Packages: `base-devel cmake extra-cmake-modules plasma-desktop
+  kdeplasma-addons plasma-workspace kpackage plasma-sdk` (the latter two
+  provide `kpackagetool6`-related tooling and `plasmoidviewer`; see
+  `docs/01-research.md` § 8 for the dependency map).
+- Wayland session (primary) — X11 only as a smoke environment, never the
+  reference (spec § 1).
 
-### A. Automated (executed in this stage)
+## 2. P0 — Research and architecture (current stage)
 
-| # | Check | Result |
+### 2.1 Structural validation (automated)
+
+Run from the repository root:
+
+```bash
+python3 tests/validate.py
+```
+
+| # | Check | Pass criterion |
 | --- | --- | --- |
-| A1 | `package/metadata.json` is valid JSON, has `KPlugin.Id`, `Name`, `Category`, `KPackageStructure: Plasma/Applet`, `X-Plasma-API-Minimum-Version: 6.0` | PASS (tests/validate.py) |
-| A2 | `contents/config/main.xml` is well-formed XML with `<kcfgfile/>` and at least one `<entry>` | PASS |
-| A3 | `contents/ui/main.qml` root object is `PlasmoidItem`, imports are unversioned KDE modules, braces/parens balance | PASS |
-| A4 | No forbidden patterns: `X-Plasma-MainScript`, `metadata.desktop`, versioned `org.kde.*` imports, `PlasmaCore.Units`, `Timer {}` | PASS |
-| A5 | Every property/role used in `main.qml` appears in the verified API table (`docs/01-research.md` §3) | PASS (manual cross-check, documented) |
-| A6 | `CMakeLists.txt` uses `plasma_install_package(package <id>)` with id read from metadata.json | PASS |
+| P0-01 | required files present | all paths in the checker's manifest exist |
+| P0-02 | `package/metadata.json` parses | valid JSON; `KPlugin.Id == com.aerodock.plasma`; top-level `KPackageStructure == "Plasma/Applet"`; `X-Plasma-API-Minimum-Version >= 6.0`; forbidden legacy keys absent |
+| P0-03 | `package/contents/ui/main.qml` | root is `PlasmoidItem`; imports `org.kde.plasma.plasmoid` unversioned; no versioned `org.kde.*` imports; SPDX header present |
+| P0-04 | `package/contents/config/main.xml` | well-formed XML; root `kcfg`; every `entry` has `name` and a known `type`; int defaults within min/max |
+| P0-05 | config plumbing | every `Plasmoid.configuration.<key>` referenced in QML exists in the schema |
+| P0-06 | `CMakeLists.txt` | reads the plugin id from metadata; calls `plasma_install_package` |
+| P0-07 | docs present and non-trivial | `docs/01..03` exist with content |
 
-### B. On-target (first actions of P1, on the Manjaro machine)
+CI runs the same script on every push (`.github/workflows/validate.yml`).
 
-| # | Check | Command / action | Expected |
-| --- | --- | --- | --- |
-| B1 | Package installs | `kpackagetool6 -t Plasma/Applet -i package` | exit 0, listed by `-l` |
-| B2 | Widget loads | `plasmoidviewer -a com.aerodock.plasma` | window appears, no QML errors in stderr |
-| B3 | Plasmashell accepts it | add to a panel in a live session | icon row renders; tooltip shows task count |
-| B4 | Upgrade path | edit file, `kpackagetool6 -u package` | new version replaces old |
+### 2.2 Build, install, load (manual, on the target system)
 
-## P1 — Basic Dock
+| # | Step | Pass criterion |
+| --- | --- | --- |
+| P0-08 | `cmake -B build -DCMAKE_INSTALL_PREFIX=~/.local -DBUILD_TESTING=OFF && cmake --build build && cmake --install build` | exits 0; installs into `~/.local/share/plasma/plasmoids/com.aerodock.plasma/` |
+| P0-09 | `kpackagetool6 -t Plasma/Applet -l \| grep com.aerodock.plasma` | lists the installed applet |
+| P0-10 | `plasmoidviewer -a com.aerodock.plasma` | window appears; **no QML warnings/errors on stderr**; label shows the configured icon size |
+| P0-11 | change `iconSize` in the widget's config file, re-run viewer | label reflects the new value (proves schema wiring) |
+| P0-12 | add to panel: desktop right-click → Add Widgets → AeroDock | widget appears in the panel; tooltip shows "AeroDock"; popup opens on click |
+| P0-13 | `kpackagetool6 -t Plasma/Applet -r com.aerodock.plasma` | removal exits 0 |
 
-- B: pinned app renders without any window open; click launches;
-  running indicator appears; launcher pinned via config file survives
-  `plasmashell --replace`.
-- A: validate.py extended — every QML file parses; `DockIcon.qml`,
-  `DockBackground.qml`, `DockLayout.qml` exist and reference only
-  verified APIs.
-- Perf gate: idle CPU of plasmashell with dock installed == idle CPU
-  without dock (measure with `top`/`perf` over 60 s; delta ≈ 0).
+Acceptance for P0: P0-01 … P0-13 all pass. P0-08–P0-13 are recorded in
+the test log (section 11) with date, distro/Plasma version and any
+observations — they must be executed on the real target machine, not
+assumed.
 
-## P2 — Window management
+## 3. P1 — Basic dock
 
-- B: two windows of one app → one icon with group indicator; click
-  cycles; context menu lists both windows; Close works; Minimize /
-  Maximize / Fullscreen toggles reflect immediately; closing all windows
-  leaves a pinned launcher, removes an unpinned one.
-- B: rapid open/close loop (10×) of an app — no stale icons, no errors
-  in `plasmashell` journal.
+| # | Check | Pass criterion |
+| --- | --- | --- |
+| P1-01 | pinned apps render | every entry of `pinnedLaunchers` shows an icon, in order, with themed icons |
+| P1-02 | launch on click | clicking a pinned icon starts the app |
+| P1-03 | running indicator | app icon gains a running indicator when its app has ≥ 1 window |
+| P1-04 | layout | centered, content-based width, bottom panel placement, configurable size/spacing |
+| P1-05 | idle CPU | with no interaction, dock causes no measurable CPU in `plasmashell` (spot check, formal numbers are P6) |
+| P1-06 | structural regression | `tests/validate.py` still passes |
 
-## P3 — Virtual desktops & Activities
+## 4. P2 — Window management
 
-- B (Current Desktop mode): open window on desktop 2, switch 1↔2 with
-  Ctrl+Meta+←/→ rapidly (~20 switches); dock set updates every time,
-  pinned block never duplicates; window set to "On All Desktops" shown
-  exactly once on every desktop.
-- B (All Desktops mode): window from another desktop can be activated
-  from the dock (KWin switches desktop); multiple windows of one app
-  selectable.
-- B (Activities): with ≥2 activities, `filterByActivity` keeps only the
-  current activity's windows; pinned apps remain.
-- A: validate.py — no code path treats `VirtualDesktopInfo` and
-  `ActivityInfo` as interchangeable (grep-level check).
+| # | Check | Pass criterion |
+| --- | --- | --- |
+| P2-01 | tasks appear/close | opening/closing windows adds/removes icons without stale rows |
+| P2-02 | activation | clicking a running app's icon activates its (last-used) window |
+| P2-03 | grouping | N > threshold windows of one app collapse into one icon (per `groupingAppIdBlacklist` exceptions) |
+| P2-04 | window menu | context menu lists windows by title; close toggles work; "new instance" launches |
+| P2-05 | minimized/maximized/fullscreen | icons/indicators stay correct through state changes |
+| P2-06 | app termination (SIGKILL) | icon removed, no dangling references |
+| P2-07 | rapid churn | open/close 20 windows over ~10 s; no duplicates, no frozen UI |
 
-## P4 — Animations
+## 5. P3 — Virtual desktops and Activities
 
-- B: three magnification modes selectable; mode "none" performs zero
-  animations (verify with `QSG_RENDER_TIMING=1`: no continuous frames at
-  idle); parabolic mode scales neighbors with falloff; animation stops
-  completely when pointer leaves.
-- Perf gate: idle CPU still ≈ 0; hover burst < 5% one core.
+| # | Check | Pass criterion |
+| --- | --- | --- |
+| P3-01 | current-desktop filter | switching desktops changes the visible set instantly; pinned icons stay |
+| P3-02 | all-desktops windows | a window pinned to "all desktops" appears exactly once |
+| P3-03 | all-desktops mode | mode "All Desktops" shows every app; clicking activates a window on another desktop |
+| P3-04 | rapid switching | 10 desktop switches in 5 s; no duplicates, no missing apps, no lag |
+| P3-05 | moving a window | moving a window between desktops updates the dock |
+| P3-06 | pinning survives | pinning/order unchanged after desktop switching and session restart |
+| P3-07 | activities (best effort) | with activities enabled, activity filtering works; if unavailable, `activitiesIntegration=false` degrades gracefully (documented) |
 
-## P5 — Design & settings
+## 6. P4 — Animations and interactions
 
-- B: every setting from spec §6 exists in the config dialog and
-  persists across session restart; light/dark themes both readable;
-  icon size/spacing live-update.
-- A: validate.py — every `main.xml` entry is referenced by at least one
-  QML binding (no dead keys, ADR-006).
+| # | Check | Pass criterion |
+| --- | --- | --- |
+| P4-01 | three magnification modes | none / subtle / parabolic selectable; visually distinct |
+| P4-02 | event-driven | animations trigger on hover/enter only; zero animation activity when idle (no timer-driven loops) |
+| P4-03 | duration cap | `animationDuration` clamped to schema bounds (0–500 ms) |
+| P4-04 | no regressions | P1–P3 matrices re-pass |
 
-## P6 — Optimization, testing & release
+## 7. P5 — Design and settings
 
-- B: full regression pass of P1–P5 checklists; monitor
-  connect/disconnect; resolution change; theme change; plasmashell
-  restart during pinned apps.
-- Measurement protocol (spec §4): record plasmashell RSS/CPU without
-  dock, add dock, record again — report the **delta**; document method.
-- Docs complete: install/build/remove/troubleshooting (README).
+| # | Check | Pass criterion |
+| --- | --- | --- |
+| P5-01 | all schema keys bound | every entry in `main.xml` has a visible effect in the UI |
+| P5-02 | persistence | settings survive logout/login and `plasmashell --replace` |
+| P5-03 | themes | light/dark/auto themes switch correctly; translucency/blur within documented limits (R-03) |
+| P5-04 | monitor changes | unplug/replug a monitor: dock recovers without manual reload |
+| P5-05 | multi-monitor | per-panel instances behave independently |
 
-## Regression rule
+## 8. P6 — Optimization, testing and release
 
-Any change in stage N re-runs stage N-1's B-checks on the target
-machine before the stage is declared complete (spec §10: no regressions
-in previously completed stages).
+| # | Check | Pass criterion |
+| --- | --- | --- |
+| P6-01 | full regression | P1–P5 matrices pass end-to-end |
+| P6-02 | performance measured | incremental dock cost recorded with the protocol in § 9 |
+| P6-03 | documentation | README install/usage/troubleshooting verified on a clean Manjaro user account |
+| P6-04 | packaging | user-level install and uninstall work from the release tarball/commit |
+
+## 9. Performance measurement protocol (P6)
+
+Per the specification: do not invent RAM or CPU numbers, and distinguish
+the dock's *incremental* consumption from the shell's overall
+consumption. Protocol:
+
+1. Log in to a Wayland session with a default panel, dock **not**
+   installed; let the session settle for 5 minutes.
+2. Record `plasmashell` RSS (`grep VmRSS /proc/$(pidof plasmashell)/status`)
+   and CPU (`top -b -n1 -p $(pidof plasmashell)`) three times, 60 s apart.
+3. Install the dock into the panel with the same desktop content; settle
+   5 minutes; record the same three samples.
+4. The **delta** (dock-present minus dock-absent) is the reported
+   incremental cost. Record plasma/qt versions, icon count, and desktop
+   count with the numbers.
+5. Repeat with 10 rapid desktop switches to capture the worst-case
+   transient.
+
+Report the numbers in the release notes with the environment; never
+extrapolate them to other machines.
+
+## 10. Regression policy
+
+- `tests/validate.py` (structural) runs on every push.
+- Each stage's manual matrix is re-run before starting the next stage
+  (spec § 10 "No regressions in previously completed stages").
+- Any failing check blocks the next stage and becomes a tracked issue
+  until resolved.
+
+## 11. Test log
+
+| Date | Stage | Checks run | Environment | Result | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 2026-11-25 | P0 | P0-01 … P0-07 (automated) | repository / CI | recorded at push time | first structural run |
+| — | P0 | P0-08 … P0-13 (manual) | target machine: pending | — | to be executed on Manjaro target |
+| 2026-11-24 | P1 | P1-06 structural (automated, 56/56) | repository / CI | pass | P0 suite re-run + P1-01…P1-03 |

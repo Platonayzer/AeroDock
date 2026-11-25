@@ -1,0 +1,7 @@
+# Build directory (cmake -B build)
+build/
+
+# Editor / IDE artifacts
+.kdev4/
+.vscode/
+*.kdev4

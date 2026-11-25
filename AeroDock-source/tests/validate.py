@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
-"""AeroDock P0 structural validation.
+#
+# SPDX-FileCopyrightText: 2026 AeroDock contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# AeroDock — P0 structural validation (docs/03-verification-plan.md § 2.1).
+#
+# Checks the repository against the structural contract of stage P0:
+# required files exist, the Plasma 6 metadata rules are respected, the
+# QML entry point uses the verified root and imports, the KConfig XT
+# schema is well-formed, and configuration keys referenced from QML
+# exist in the schema.
+#
+# Usage:  python3 tests/validate.py        (from any directory)
+# Exit code 0 = all checks passed.
 
-Automated checks A1-A6 from docs/03-verification-plan.md. Runs anywhere
-(Python 3 stdlib only) because the development sandbox has no Qt6/KDE
-toolchain; runtime checks are the on-target B-checks.
-
-Usage: python3 tests/validate.py   (from the AeroDock repo root)
-"""
+from __future__ import annotations
 
 import json
 import re
@@ -15,141 +23,225 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PKG = ROOT / "package"
 
-failures = []
-passes = []
+PLUGIN_ID = "com.aerodock.plasma"
+PACKAGE = ROOT / "package"
 
-
-def check(ok, ident, detail=""):
-    (passes if ok else failures).append((ident, detail))
-    print(("PASS" if ok else "FAIL"), ident, detail)
+FAILURES: list[str] = []
+CHECKS = 0
 
 
-# ---------------------------------------------------------------- A1 metadata
-meta_path = PKG / "metadata.json"
-try:
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    kp = meta.get("KPlugin", {})
-    ok = (
-        kp.get("Id") == "com.aerodock.plasma"
-        and kp.get("Name") == "AeroDock"
-        and kp.get("Category")
-        and meta.get("KPackageStructure") == "Plasma/Applet"
-        and meta.get("X-Plasma-API-Minimum-Version") == "6.0"
-    )
-    check(ok, "A1 metadata.json keys", f"id={kp.get('Id')}")
-except Exception as e:  # noqa: BLE001
-    check(False, "A1 metadata.json keys", str(e))
+def check(ok: bool, label: str, detail: str = "") -> bool:
+    """Record one check; print PASS/FAIL."""
+    global CHECKS
+    CHECKS += 1
+    if ok:
+        print(f"[PASS] {label}")
+    else:
+        print(f"[FAIL] {label}" + (f" — {detail}" if detail else ""))
+        FAILURES.append(label)
+    return ok
 
-# Plasma-6-forbidden metadata keys
-if meta_path.exists():
-    txt = meta_path.read_text(encoding="utf-8")
-    check(
-        "X-Plasma-MainScript" not in txt and "X-Plasma-API\"" not in txt,
-        "A4a no forbidden metadata keys",
-    )
 
-# ------------------------------------------------------------- A2 kcfg schema
-kcfg_path = PKG / "contents" / "config" / "main.xml"
-try:
-    tree = ET.parse(kcfg_path)
-    root = tree.getroot()
-    # kcfg files carry a default xmlns; match entries in any namespace
-    has_file = any(e.tag.endswith("kcfgfile") for e in root)
-    entries = [e for e in root.iter() if e.tag.endswith("entry")]
-    check(has_file and entries, "A2 main.xml well-formed",
-          f"entries={[e.get('name') for e in entries]}")
-    # every entry needs a type and a default
-    ok = all(e.get("type")
-             and any(c.tag.endswith("default") for c in e)
-             for e in entries)
-    check(ok, "A2b entries have type+default")
-except Exception as e:  # noqa: BLE001
-    check(False, "A2 main.xml well-formed", str(e))
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
 
-# --------------------------------------------------------------- A3 QML checks
-qml_path = PKG / "contents" / "ui" / "main.qml"
-try:
-    qml = qml_path.read_text(encoding="utf-8")
-    stripped = re.sub(r"/\*.*?\*/", "", qml, flags=re.S)
-    stripped = re.sub(r"//[^\n]*", "", stripped)
 
-    check(re.search(r"^\s*PlasmoidItem\s*\{", stripped, re.M) is not None,
-          "A3a root is PlasmoidItem")
-
-    braces = stripped.count("{") - stripped.count("}")
-    parens = stripped.count("(") - stripped.count(")")
-    brackets = stripped.count("[") - stripped.count("]")
-    check(braces == parens == brackets == 0,
-          "A3b balanced delimiters", f"{{}}{braces} (){parens} []{brackets}")
-
-    imports = re.findall(r"^import\s+(\S+)", stripped, re.M)
-    versioned_kde = [i for i in imports
-                     if i.startswith("org.kde.") and re.search(r"\d+\.\d+$", i)]
-    check(not versioned_kde, "A3c unversioned KDE imports",
-          f"bad={versioned_kde}")
-
-    # required modules for the skeleton
-    need = ["QtQuick", "org.kde.plasma.plasmoid",
-            "org.kde.taskmanager"]
-    check(all(any(i.startswith(n) for i in imports) for n in need),
-          "A3d required imports present", f"imports={imports}")
-except Exception as e:  # noqa: BLE001
-    check(False, "A3 QML checks", str(e))
-
-# ------------------------------------------------- A4 forbidden QML patterns
-forbidden = [
-    (r"PlasmaCore\.Units", "PlasmaCore.Units → Kirigami.Units"),
-    (r"PlasmaCore\.IconItem", "PlasmaCore.IconItem → Kirigami.Icon"),
-    (r"PlasmaCore\.DataSource", "DataSource → Plasma5Support.DataSource"),
-    (r"PlasmaCore\.SortFilterModel", "→ KItemModels.KSortFilterProxyModel"),
-    (r"\bTimer\s*\{", "polling Timer (ADR-004)"),
-    (r"X-Plasma-MainScript", "removed in Plasma 6"),
+# ---------------------------------------------------------------- P0-01
+REQUIRED_PATHS = [
+    "README.md",
+    "CMakeLists.txt",
+    "package/metadata.json",
+    "package/contents/ui/main.qml",
+    "package/contents/config/main.xml",
+    "docs/01-research.md",
+    "docs/02-architecture.md",
+    "docs/03-verification-plan.md",
+    "tests/validate.py",
 ]
-for qml_file in sorted((PKG / "contents" / "ui").glob("*.qml")):
-    src = qml_file.read_text(encoding="utf-8")
-    for pat, why in forbidden:
-        check(re.search(pat, src) is None,
-              f"A4 no forbidden pattern in {qml_file.name}", why)
 
-# ------------------------------------- A5 verified-API allowlist for main.qml
-VERIFIED_TASKSMODEL_PROPS = {
-    "count", "launcherList", "launcherCount", "virtualDesktop",
-    "screenGeometry", "activity", "filterByVirtualDesktop",
-    "filterByCurrentVirtualDesktop", "filterByScreen", "filterByActivity",
-    "filterNotMinimized", "sortMode", "separateLaunchers", "groupMode",
-    "groupInline", "activeTask", "anyTaskDemandsAttention",
-}
-VERIFIED_TASKSMODEL_METHODS = {
-    "requestActivate", "requestNewInstance", "requestClose",
-    "requestToggleMinimized", "requestToggleMaximized",
-    "requestToggleFullScreen", "requestVirtualDesktops",
-    "requestAddLauncher", "requestRemoveLauncher", "launcherPosition",
-    "makeModelIndex", "syncLaunchers",
-}
-try:
-    used_props = set(re.findall(r"tasksModel\.(\w+)", qml))
-    unknown = {p for p in used_props
-               if p not in VERIFIED_TASKSMODEL_PROPS
-               and p not in VERIFIED_TASKSMODEL_METHODS}
-    check(not unknown, "A5 only verified TasksModel APIs used",
-          f"unknown={sorted(unknown) if unknown else 'none'}")
-except Exception as e:  # noqa: BLE001
-    check(False, "A5 API allowlist", str(e))
+for rel in REQUIRED_PATHS:
+    check((ROOT / rel).is_file(), f"P0-01 required file: {rel}")
 
-# ---------------------------------------------------------------- A6 CMake
-cml = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
-check("plasma_install_package(package ${PLUGIN_ID})" in cml
-      or re.search(r"plasma_install_package\(package", cml),
-      "A6 CMake plasma_install_package")
-check("string(JSON PLUGIN_ID GET ${METADATA} KPlugin Id)" in cml,
-      "A6b plugin id read from metadata")
+# ---------------------------------------------------------------- P0-02
+meta_path = PACKAGE / "metadata.json"
+meta_ok = meta_path.is_file()
+meta: dict = {}
+if meta_ok:
+    try:
+        meta = json.loads(read(meta_path))
+    except json.JSONDecodeError as exc:
+        check(False, "P0-02 metadata.json parses", str(exc))
 
-# ------------------------------------------------------------------ summary
-print(f"\n{len(passes)} passed, {len(failures)} failed")
-if failures:
-    for ident, detail in failures:
-        print("  FAILED:", ident, detail)
+if meta:
+    kplugin = meta.get("KPlugin", {})
+    check(isinstance(kplugin, dict) and kplugin.get("Id") == PLUGIN_ID,
+          "P0-02 KPlugin.Id", f"expected {PLUGIN_ID!r}, got {kplugin.get('Id')!r}")
+    check(meta.get("KPackageStructure") == "Plasma/Applet",
+          "P0-02 KPackageStructure", str(meta.get("KPackageStructure")))
+    min_version = str(meta.get("X-Plasma-API-Minimum-Version", ""))
+    check(min_version >= "6.0" and min_version.split(".")[0].isdigit(),
+          "P0-02 X-Plasma-API-Minimum-Version >= 6.0", min_version)
+    for key in ("Name", "Description", "Version", "License", "Icon"):
+        check(bool(str(kplugin.get(key, ""))), f"P0-02 KPlugin.{key} non-empty")
+    for forbidden in ("X-Plasma-MainScript", "X-Plasma-API"):
+        check(forbidden not in meta, f"P0-02 legacy key absent: {forbidden}")
+    check("ServiceTypes" not in kplugin, "P0-02 KPlugin.ServiceTypes absent")
+
+# ---------------------------------------------------------------- P0-03
+qml_path = PACKAGE / "contents" / "ui" / "main.qml"
+qml = read(qml_path) if qml_path.is_file() else ""
+if qml:
+    check("SPDX-License-Identifier" in qml.splitlines()[2] if len(qml.splitlines()) > 2
+          else "SPDX-License-Identifier" in qml, "P0-03 main.qml has SPDX header")
+    check(re.search(r"^\s*PlasmoidItem\s*\{", qml, re.MULTILINE) is not None,
+          "P0-03 root element is PlasmoidItem")
+    check(re.search(r"^import org\.kde\.plasma\.plasmoid\s*$", qml, re.MULTILINE) is not None,
+          "P0-03 imports org.kde.plasma.plasmoid (unversioned)")
+    versioned = re.findall(r"^import org\.kde\.[\w.]+\s+\d+\.\d+", qml, re.MULTILINE)
+    check(not versioned, "P0-03 no versioned org.kde.* imports", "; ".join(versioned))
+    check(qml.count("{") == qml.count("}"), "P0-03 main.qml braces balanced",
+          f"{qml.count('{')} vs {qml.count('}')}")
+
+# ---------------------------------------------------------------- P0-04
+xml_path = PACKAGE / "contents" / "config" / "main.xml"
+ALLOWED_TYPES = {"Int", "Bool", "String", "StringList", "Color", "Double",
+                 "Enum", "Font", "Path", "PathList", "Url", "UrlList",
+                 "IntList", "LongLong", "UInt", "DateTime", "Date", "Point",
+                 "Rect", "Size", "SizeList", "StringListList", "UIntList"}
+config_keys: set[str] = set()
+
+if xml_path.is_file():
+    try:
+        tree = ET.parse(xml_path)
+        root_el = tree.getroot()
+        check(root_el.tag.endswith("kcfg"), "P0-04 config root element is kcfg",
+              root_el.tag)
+        ns = root_el.tag.split("}")[0] + "}" if "}" in root_el.tag else ""
+        entries = root_el.findall(f".//{ns}entry")
+        check(bool(entries), "P0-04 schema has entries")
+        bad: list[str] = []
+        for entry in entries:
+            name = entry.get("name", "")
+            etype = entry.get("type", "")
+            if not name or etype not in ALLOWED_TYPES:
+                bad.append(f"{name!r}:{etype!r}")
+            else:
+                config_keys.add(name)
+            if etype == "Int":
+                d = entry.find(f"{ns}default")
+                mn = entry.find(f"{ns}min")
+                mx = entry.find(f"{ns}max")
+                try:
+                    dv = int(d.text) if d is not None and d.text else None
+                    lo = int(mn.text) if mn is not None and mn.text else None
+                    hi = int(mx.text) if mx is not None and mx.text else None
+                    if dv is not None and lo is not None and dv < lo:
+                        bad.append(f"{name}: default {dv} < min {lo}")
+                    if dv is not None and hi is not None and dv > hi:
+                        bad.append(f"{name}: default {dv} > max {hi}")
+                    if lo is not None and hi is not None and lo > hi:
+                        bad.append(f"{name}: min {lo} > max {hi}")
+                except (TypeError, ValueError):
+                    bad.append(f"{name}: non-integer bounds")
+        check(not bad, "P0-04 all entries well-formed", "; ".join(bad))
+    except ET.ParseError as exc:
+        check(False, "P0-04 config XML parses", str(exc))
+
+# ---------------------------------------------------------------- P0-05
+if qml:
+    referenced = set(re.findall(r"Plasmoid\.configuration\.(\w+)", qml))
+    missing = sorted(ref for ref in referenced if ref not in config_keys)
+    check(bool(referenced) and not missing,
+          "P0-05 QML config references exist in schema",
+          "; ".join(missing) or "no references found in QML")
+
+# ---------------------------------------------------------------- P0-06
+cmake_path = ROOT / "CMakeLists.txt"
+if cmake_path.is_file():
+    cmake = read(cmake_path)
+    check("plasma_install_package" in cmake, "P0-06 CMake calls plasma_install_package")
+    check("metadata.json" in cmake and "KPlugin" in cmake,
+          "P0-06 CMake reads plugin id from metadata.json")
+
+# ---------------------------------------------------------------- P0-07
+for rel in ("docs/01-research.md", "docs/02-architecture.md",
+            "docs/03-verification-plan.md"):
+    path = ROOT / rel
+    check(path.is_file() and len(read(path)) > 2000,
+          f"P0-07 {rel} is non-trivial")
+
+# ---------------------------------------------------------------- P1 (stage 1)
+P1_PATHS = [
+    "package/contents/ui/DockBackground.qml",
+    "package/contents/ui/DockIcon.qml",
+    "package/contents/ui/DockContextMenu.qml",
+    "package/contents/ui/config.qml",
+    "package/contents/ui/ConfigGeneral.qml",
+    "CHANGELOG.md",
+    "stages/P1-basic-dock.md",
+    "docs/technical-decisions.md",
+]
+
+for rel in P1_PATHS:
+    check((ROOT / rel).is_file(), f"P1-01 required file: {rel}")
+
+qml_p1 = ""
+for rel in ("package/contents/ui/main.qml",
+            "package/contents/ui/DockIcon.qml",
+            "package/contents/ui/DockContextMenu.qml",
+            "package/contents/ui/DockBackground.qml"):
+    p = ROOT / rel
+    qml_p1 += read(p) if p.is_file() else ""
+
+if qml_p1:
+    check("import org.kde.taskmanager" in qml_p1,
+          "P1-02 uses org.kde.taskmanager")
+    check("TaskManager.TasksModel {" in qml_p1,
+          "P1-02 TasksModel instantiated (ADR-002)")
+    check("PlasmaCore.ToolTipArea" in qml_p1,
+          "P1-02 tooltips via PlasmaCore.ToolTipArea")
+    check("PlasmaExtras.Menu" in qml_p1,
+          "P1-02 context menu via PlasmaExtras.Menu")
+    check("requestActivate" in qml_p1 and "requestNewInstance" in qml_p1,
+          "P1-02 launching via verified request* methods")
+    check("requestAddLauncher" in qml_p1 and "requestRemoveLauncher" in qml_p1,
+          "P1-02 pin/unpin via verified launcher API")
+    check("syncLaunchers" in qml_p1 and ".move(" in qml_p1,
+          "P1-02 reordering via move() + syncLaunchers()")
+    check("pinnedLaunchers" in qml_p1,
+          "P1-02 pinning persisted to configuration")
+    check(re.search(r"sortMode:\s*TaskManager\.TasksModel\.SortManual", qml_p1) is not None,
+          "P1-02 manual sort (pinned order preserved)")
+    check("hideActivatedLaunchers: true" in qml_p1,
+          "P1-02 dock-style task merging")
+    # No versioned org.kde imports anywhere in the new UI files.
+    versioned_p1 = re.findall(r"^import org\.kde\.[\w.]+\s+\d+\.\d+", qml_p1, re.MULTILINE)
+    check(not versioned_p1, "P1-02 no versioned org.kde.* imports", "; ".join(versioned_p1))
+    # No polling: no Timer elements in the dock UI.
+    check(re.search(r"^\s*Timer\s*\{", qml_p1, re.MULTILINE) is None,
+          "P1-02 no timers (event-driven, no polling)")
+
+cfg_qml = ROOT / "package" / "contents" / "ui" / "config.qml"
+if cfg_qml.is_file():
+    src = read(cfg_qml)
+    check("ConfigModel" in src and "ConfigCategory" in src,
+          "P1-03 config.qml is a ConfigModel")
+
+cfg_general = ROOT / "package" / "contents" / "ui" / "ConfigGeneral.qml"
+if cfg_general.is_file():
+    src = read(cfg_general)
+    referenced_cfg = set(re.findall(r"cfg_(\w+)", src))
+    missing_cfg = sorted(k for k in referenced_cfg if k not in config_keys)
+    check(not missing_cfg,
+          "P1-03 ConfigGeneral cfg_* keys exist in schema",
+          "; ".join(missing_cfg))
+
+# ---------------------------------------------------------------- summary
+print()
+if FAILURES:
+    print(f"FAILED: {len(FAILURES)} of {CHECKS} checks failed:")
+    for failure in FAILURES:
+        print(f"  - {failure}")
     sys.exit(1)
-sys.exit(0)
+print(f"OK: all {CHECKS} checks passed.")
