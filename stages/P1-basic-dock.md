@@ -1,6 +1,6 @@
 # Stage P1 — Basic Dock
 
-Status: **implemented; first on-target run on 2026-11-26 (widget loads,
+Status: **implemented; first on-target run on 2026-11-25 (widget loads,
 context menu bug found and fixed); full acceptance testing pending.**
 
 ## Requirement checklist (specification § 2 / § 7)
@@ -40,7 +40,7 @@ context menu bug found and fixed); full acceptance testing pending.**
 
 ## Known issues and limitations
 
-1. **Partially tested on a live Plasma session (2026-11-26, Manjaro).**
+1. **Partially tested on a live Plasma session (2026-11-25, Manjaro).**
    The widget installs and loads; the context menu initially failed to
    instantiate (PlasmaExtras.Menu has no `closed` signal) — fixed using
    the verified Status API (TD-009), re-test pending. The remaining

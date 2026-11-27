@@ -6,20 +6,22 @@
 import QtQuick
 
 import org.kde.kirigami as Kirigami
-import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents3
 
 PlasmaCore.ToolTipArea {
     id: icon
 
-    // ---- Inputs from the delegate site (main.qml) ----------------------------
+    // ---- Inputs from the delegate site (DockView) -----------------------------
     property var iconSource: ""
     property string labelText: ""
     property string appName: ""
     property bool isLauncher: false
     property bool isWindow: false
     property bool isStartup: false
+    // Edge the host dock is on (PlasmaCore.Types.*Edge); supplied by the
+    // host since P1.1 so the delegate does not touch Plasmoid (TD-010).
+    property int edgeLocation: PlasmaCore.Types.BottomEdge
 
     signal clicked()
     signal middleClicked()
@@ -29,7 +31,7 @@ PlasmaCore.ToolTipArea {
     // window previews belong to a later stage).
     mainText: appName || labelText
     subText: isLauncher ? i18n("Click to launch") : labelText
-    location: Plasmoid.location
+    location: icon.edgeLocation
 
     Accessible.name: appName || labelText
     Accessible.role: Accessible.Button

@@ -1,5 +1,45 @@
 # Changelog
 
+## P1.1 — Dock View Extraction (2026-11-25)
+
+### Added
+
+- `package/contents/ui/DockView.qml`: the primary visual Dock interface
+  (background, icon row, empty-state hint, per-icon context menu,
+  launch handling) as a reusable component independent of the applet
+  root. Inputs: `tasksModel` (required), `edgeLocation`, six appearance
+  properties; output: `configureRequested()`. Prepared for hosting by
+  a custom Plasma Panel containment in P2 (TD-010).
+- `stages/P1.1-dock-view.md`: stage status, boundary description,
+  verification state and limitations.
+- Structural checks P1.1-01…P1.1-06 in `tests/validate.py` (27 new
+  checks; total now 85): the component boundary (no `Plasmoid.*`
+  access in DockView or its leaves, host wiring in `main.qml`) is now
+  regression-guarded.
+
+### Changed
+
+- `package/contents/ui/main.qml` rewritten as the infrastructure host:
+  it keeps the `TasksModel`, the pinning persistence sync and the panel
+  `Layout` integration, and instantiates `DockView` passing data,
+  configuration and the panel edge in; `configureRequested()` opens the
+  widget dialog via `Plasmoid.internalAction("configure")`.
+- `DockBackground.qml`, `DockIcon.qml`, `DockContextMenu.qml` take
+  appearance/edge/configure as explicit properties instead of reading
+  `Plasmoid.configuration` / `Plasmoid.location` / calling
+  `Plasmoid.internalAction` themselves.
+
+### Removed
+
+- Dead code: `movePinned()` in `main.qml` had no callers (the context
+  menu calls `tasksModel.move()` + `syncLaunchers()` directly).
+
+### Not in P1.1 (by design)
+
+- No new containment, no panel-integration changes, no new features;
+  see `stages/P1.1-dock-view.md` for the boundary and `docs/
+  technical-decisions.md` TD-010 for the rationale.
+
 ## P1 — Basic Dock (2026-11-24)
 
 ### Added
@@ -48,7 +88,7 @@
   `Opening/Open/Closing/Closed`). The menu now destroys itself in
   `onStatusChanged` when `status === PlasmaExtras.Menu.Closed`, the same
   pattern as the upstream task manager. Found in the first on-target run
-  (Manjaro, Plasma 6, 2026-11-26); structural regression checks added to
+  (Manjaro, Plasma 6, 2026-11-25); structural regression checks added to
   `tests/validate.py` (now 58 checks).
 
 ### Not in P1 (by design, see specification § 3)

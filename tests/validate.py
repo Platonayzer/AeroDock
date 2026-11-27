@@ -176,10 +176,12 @@ P1_PATHS = [
     "package/contents/ui/DockBackground.qml",
     "package/contents/ui/DockIcon.qml",
     "package/contents/ui/DockContextMenu.qml",
+    "package/contents/ui/DockView.qml",
     "package/contents/ui/config.qml",
     "package/contents/ui/ConfigGeneral.qml",
     "CHANGELOG.md",
     "stages/P1-basic-dock.md",
+    "stages/P1.1-dock-view.md",
     "docs/technical-decisions.md",
 ]
 
@@ -188,6 +190,7 @@ for rel in P1_PATHS:
 
 qml_p1 = ""
 for rel in ("package/contents/ui/main.qml",
+            "package/contents/ui/DockView.qml",
             "package/contents/ui/DockIcon.qml",
             "package/contents/ui/DockContextMenu.qml",
             "package/contents/ui/DockBackground.qml"):
@@ -236,6 +239,81 @@ if cfg_general.is_file():
     check(not missing_cfg,
           "P1-03 ConfigGeneral cfg_* keys exist in schema",
           "; ".join(missing_cfg))
+
+# PlasmaExtras.Menu lifecycle API (libplasma qmenu.h: status + statusChanged,
+# no "closed" signal). Regression guard for the bug found in the first
+# on-target run (2026-11-25).
+menu_qml = ROOT / "package" / "contents" / "ui" / "DockContextMenu.qml"
+if menu_qml.is_file():
+    menu_src = read(menu_qml)
+    check("onClosed" not in menu_src,
+          "P1-02 menu avoids non-existent PlasmaExtras.Menu closed signal")
+    check("onStatusChanged" in menu_src and "PlasmaExtras.Menu.Closed" in menu_src,
+          "P1-02 menu destroys itself via Status.Closed (upstream pattern)")
+
+# ---------------------------------------------------------------- P1.1 (dock view extraction)
+# Structural contract of the DockView boundary (TD-010): the visual dock
+# is a reusable component with no applet-root dependencies; main.qml is
+# the infrastructure host.
+UI_DIR = PACKAGE / "contents" / "ui"
+dockview_path = UI_DIR / "DockView.qml"
+main_qml_src = qml if qml else ""
+
+if dockview_path.is_file():
+    dv = read(dockview_path)
+
+    # P1.1-01: DockView exists and is the visual dock.
+    check(re.search(r"^Item\s*\{", dv, re.MULTILINE) is not None,
+          "P1.1-01 DockView root is a plain Item (no PlasmoidItem)")
+    check("required property var tasksModel" in dv,
+          "P1.1-01 DockView takes the tasks model as a required input")
+    check("signal configureRequested()" in dv,
+          "P1.1-01 DockView exposes configureRequested() output")
+
+    # P1.1-02: no Plasmoid access inside the extracted view or its leaves.
+    for rel in ("DockView.qml", "DockIcon.qml", "DockContextMenu.qml",
+                "DockBackground.qml"):
+        src = read(UI_DIR / rel)
+        check(re.search(r"\bPlasmoid\.\w+", src) is None,
+              f"P1.1-02 no Plasmoid.* access in {rel}")
+
+    # P1.1-03: the view stays inside the verified Plasma 6 UI stack
+    # (no versioned org.kde imports, no timers — P1-02 rules).
+    versioned_dv = re.findall(r"^import org\.kde\.[\w.]+\s+\d+\.\d+", dv, re.MULTILINE)
+    check(not versioned_dv, "P1.1-03 DockView has no versioned org.kde.* imports",
+          "; ".join(versioned_dv))
+    check(re.search(r"^\s*Timer\s*\{", dv, re.MULTILINE) is None,
+          "P1.1-03 DockView has no timers (event-driven, no polling)")
+
+    # P1.1-04: main.qml hosts DockView and supplies it with data/config.
+    check("DockView {" in main_qml_src,
+          "P1.1-04 main.qml hosts DockView")
+    check("tasksModel: dockTasksModel" in main_qml_src,
+          "P1.1-04 main.qml passes the TasksModel into DockView")
+    check("edgeLocation: Plasmoid.location" in main_qml_src,
+          "P1.1-04 main.qml maps the panel edge into DockView")
+    check("onConfigureRequested" in main_qml_src
+          and "internalAction" in main_qml_src,
+          "P1.1-04 main.qml handles configureRequested via internalAction")
+    for key in ("iconSize", "iconSpacing", "backgroundOpacity",
+                "cornerRadius", "themeMode", "backgroundColor"):
+        check(f"{key}: Plasmoid.configuration.{key}" in main_qml_src,
+              f"P1.1-04 main.qml forwards configuration.{key} to DockView")
+
+    # P1.1-05: visual pieces are children of DockView, not of main.qml.
+    check("DockBackground {" in dv, "P1.1-05 DockView renders DockBackground")
+    check("Repeater {" in dv and "delegate: DockIcon" in dv,
+          "P1.1-05 DockView renders the icon row")
+    check("DockContextMenu {" in dv,
+          "P1.1-05 DockView owns the context menu component")
+    check("requestActivate" in dv and "requestNewInstance" in dv,
+          "P1.1-05 launch handling stays in DockView")
+
+    # P1.1-06: infrastructure stays in the host.
+    check("TaskManager.TasksModel {" in main_qml_src,
+          "P1.1-06 TasksModel lives in the host (main.qml)")
+    check("pinnedLaunchers" in main_qml_src,
+          "P1.1-06 pinning persistence lives in the host")
 
 # ---------------------------------------------------------------- summary
 print()

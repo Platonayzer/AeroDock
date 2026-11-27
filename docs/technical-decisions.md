@@ -1,7 +1,8 @@
-# AeroDock — Technical Decisions (P1)
+# AeroDock — Technical Decisions (P1 / P1.1)
 
-Implementation decisions for stage P1, continuing the P0 decision records
-in `docs/02-architecture.md` (ADR-001…ADR-007 remain in force).
+Implementation decisions for stages P1 and P1.1, continuing the P0
+decision records in `docs/02-architecture.md` (ADR-001…ADR-007 remain
+in force).
 
 ## TD-001 — One TasksModel for pinned and running apps
 
@@ -102,7 +103,7 @@ the alternative (invisible dock) fails discoverability.
 **Decision.** The context menu destroys itself in `onStatusChanged` when
 `status === PlasmaExtras.Menu.Closed`.
 
-**Rationale.** The first on-target run (Manjaro, Plasma 6, 2026-11-26)
+**Rationale.** The first on-target run (Manjaro, Plasma 6, 2026-11-25)
 failed with `Cannot assign to non-existent property "onClosed"`:
 `PlasmaExtras.Menu` (libplasma
 `src/declarativeimports/plasmaextracomponents/qmenu.h`, class
@@ -116,3 +117,34 @@ the per-click creation in `main.qml`
 (`contextMenuComponent.createObject(...)`) leak-free without changing the
 creation pattern. Guarded structurally by two new checks in
 `tests/validate.py`.
+
+## TD-010 — DockView: a visual component independent of the applet root (P1.1)
+
+**Decision.** The dock UI lives in `DockView.qml`, a plain `Item` whose
+inputs are properties (`tasksModel` required; `edgeLocation`; six
+appearance values defaulting to the KConfig XT schema) and whose only
+output is the `configureRequested()` signal. `main.qml` remains the
+infrastructure host: it owns the `TasksModel`, the pinning persistence,
+and the panel `Layout` integration, and passes everything into DockView.
+The leaf components (`DockBackground`, `DockIcon`, `DockContextMenu`)
+take properties instead of reading `Plasmoid.configuration` /
+`Plasmoid.location` / calling `Plasmoid.internalAction`.
+
+**Rationale.** The long-term architecture is a custom Plasma Panel
+containment (P2) that hosts the dock directly. Every `Plasmoid.*`
+reference inside the visual tree is a dependency that would have to be
+found and rewired at that point. Moving them to the host now is cheap
+(the visual code is small and freshly verified); doing it later, with
+grouping and window menus in the tree, would be a risky surgical edit.
+The boundary is deliberately thin — properties, one model, one signal —
+no framework, no abstraction layers ("avoid excessive abstraction").
+
+**What DockView still depends on** (kept, they are UI-library deps, not
+applet-root deps): Kirigami (`Units`, `Theme`, `Icon`), `PlasmaCore.
+Types` + `ToolTipArea`, `PlasmaComponents3`, `PlasmaExtras.Menu`, and
+`org.kde.taskmanager` roles/request methods on the model it is given.
+
+**Regime.** `tests/validate.py` enforces the boundary structurally
+(checks P1.1-01…P1.1-06): no `Plasmoid.*` token in DockView or its
+leaves, host wiring present in `main.qml`. A future containment host
+satisfies the same contract with its own model and config source.

@@ -8,8 +8,6 @@ import QtQuick.Layouts
 
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.plasmoid
-import org.kde.plasma.core as PlasmaCore
-import org.kde.plasma.components as PlasmaComponents3
 
 import org.kde.taskmanager as TaskManager
 
@@ -29,21 +27,17 @@ PlasmoidItem {
     // Content-based width; the panel decides the height.
     Layout.fillWidth: false
     Layout.fillHeight: true
-    Layout.minimumWidth: dockRow.implicitWidth + 2 * dockPadding
-    Layout.preferredWidth: dockRow.implicitWidth + 2 * dockPadding
+    Layout.minimumWidth: dockView.implicitWidth
+    Layout.preferredWidth: dockView.implicitWidth
     Layout.maximumWidth: Infinity
     Layout.minimumHeight: Kirigami.Units.iconSizes.medium
 
-    readonly property int dockPadding: Math.round(Kirigami.Units.smallSpacing / 2) + 2
-
-    // Icon size actually used: schema bounds it to [16,128]; inside a panel
-    // the available height is the hard limit, so icons never overflow.
-    readonly property int effectiveIconSize: Math.max(16,
-        Math.min(Plasmoid.configuration.iconSize, height - 2 * dockPadding))
-
     // ---- The dock model (single source of truth, ADR-002) --------------------
+    // Infrastructure stays in the host: model creation and configuration,
+    // pinning persistence, panel placement. Everything the user sees lives
+    // in DockView (TD-010).
     TaskManager.TasksModel {
-        id: tasksModel
+        id: dockTasksModel
 
         // Pinning: the launcher list is persisted in the widget configuration
         // (ADR-006). Two-way sync, same pattern as the upstream taskmanager.
@@ -75,82 +69,32 @@ PlasmoidItem {
         groupMode: TaskManager.TasksModel.GroupDisabled
     }
 
-    // ---- Visual root ----------------------------------------------------------
-    DockBackground {
-        id: dockBackground
+    // ---- The dock visual (extracted in P1.1) ----------------------------------
+    DockView {
+        id: dockView
 
         anchors.fill: parent
 
-        RowLayout {
-            id: dockRow
+        tasksModel: dockTasksModel
+        edgeLocation: Plasmoid.location
 
-            anchors.centerIn: parent
-            spacing: Math.max(0, Plasmoid.configuration.iconSpacing)
+        iconSize: Plasmoid.configuration.iconSize
+        iconSpacing: Plasmoid.configuration.iconSpacing
+        backgroundOpacity: Plasmoid.configuration.backgroundOpacity
+        cornerRadius: Plasmoid.configuration.cornerRadius
+        themeMode: Plasmoid.configuration.themeMode
+        backgroundColor: Plasmoid.configuration.backgroundColor
 
-            Repeater {
-                id: iconRepeater
+        // The Plasmoid host opens the widget's own configuration dialog;
+        // a future panel containment host will decide its own way (P2).
+        onConfigureRequested: root.openConfigureDialog()
+    }
 
-                model: tasksModel
-
-                delegate: DockIcon {
-                    id: dockIcon
-
-                    required property var model
-                    required property int index
-
-                    readonly property var taskModelIndex: tasksModel.makeModelIndex(index)
-
-                    Layout.preferredWidth: root.effectiveIconSize
-                    Layout.preferredHeight: root.effectiveIconSize
-
-                    iconSource: model.decoration
-                    labelText: model.display
-                    appName: model.AppName || model.display
-                    isLauncher: model.IsLauncher
-                    isWindow: model.IsWindow
-                    isStartup: model.IsStartup
-
-                    onClicked: tasksModel.requestActivate(taskModelIndex)
-                    onMiddleClicked: tasksModel.requestNewInstance(taskModelIndex)
-                    onContextMenuRequested: root.openContextMenu(dockIcon, taskModelIndex, index)
-                }
-            }
-
-            // Empty state: a discoverable hint instead of a zero-width dock.
-            PlasmaComponents3.Label {
-                visible: tasksModel.count === 0
-                Layout.maximumWidth: Kirigami.Units.gridUnit * 12
-                wrapMode: Text.Wrap
-                horizontalAlignment: Text.AlignHCenter
-                font: Kirigami.Theme.smallFont
-                color: Kirigami.Theme.textColor
-                text: i18n("AeroDock is empty. Launch an app and right-click its icon to pin it.")
-            }
+    function openConfigureDialog() {
+        const action = Plasmoid.internalAction("configure");
+        if (action) {
+            action.trigger();
         }
-    }
-
-    // ---- Context menu (pin/unpin, launch, reorder, configure) -----------------
-    // The menu is created on demand and destroys itself when closed (the
-    // same lifecycle as the upstream taskmanager ContextMenu.qml).
-    Component {
-        id: contextMenuComponent
-
-        DockContextMenu {}
-    }
-
-    function openContextMenu(iconItem, modelIndex, taskIndex) {
-        contextMenuComponent.createObject(iconItem, {
-            "visualParent": iconItem,
-            "modelIndex": modelIndex,
-            "taskIndex": taskIndex,
-            "tasksModel": tasksModel,
-        }).openRelative();
-    }
-
-    // ---- Pinning helpers (verified TasksModel API) ----------------------------
-    function movePinned(fromRow, toRow) {
-        tasksModel.move(fromRow, toRow);
-        tasksModel.syncLaunchers();
     }
 
     // Keep the persisted list authoritative across config edits made outside
@@ -160,7 +104,7 @@ PlasmoidItem {
         target: Plasmoid.configuration
 
         function onPinnedLaunchersChanged(): void {
-            tasksModel.launcherList = Plasmoid.configuration.pinnedLaunchers;
+            dockTasksModel.launcherList = Plasmoid.configuration.pinnedLaunchers;
         }
     }
 }

@@ -65,6 +65,18 @@ assumed.
 | P1-05 | idle CPU | with no interaction, dock causes no measurable CPU in `plasmashell` (spot check, formal numbers are P6) |
 | P1-06 | structural regression | `tests/validate.py` still passes |
 
+### 3.1 P1.1 — Dock view extraction (architectural sub-stage)
+
+| # | Check | Pass criterion |
+| --- | --- | --- |
+| P1.1-V1 | structural | `tests/validate.py` passes including the P1.1 section (no `Plasmoid.*` inside DockView or its leaves; host wiring present) |
+| P1.1-V2 | dock loads | widget renders identically to P1 (icons, background, empty-state) |
+| P1.1-V3 | no behavior regression | launch (LMB/MMB), pin/unpin, reorder, tooltips, hover, config dialog all work as in P1 |
+| P1.1-V4 | logs | no QML errors/warnings from AeroDock files in `journalctl --user` after loading and exercising the dock |
+
+P1.1-V2…V4 run together with the P1 re-test on the target machine (one
+install, one pass through sections 3 and 3.1).
+
 ## 4. P2 — Window management
 
 | # | Check | Pass criterion |
@@ -153,4 +165,6 @@ extrapolate them to other machines.
 | 2026-11-25 | P0 | P0-01 … P0-07 (automated) | repository / CI | recorded at push time | first structural run |
 | — | P0 | P0-08 … P0-13 (manual) | target machine: pending | — | to be executed on Manjaro target |
 | 2026-11-24 | P1 | P1-06 structural (automated, 56/56) | repository / CI | pass | P0 suite re-run + P1-01…P1-03 |
-| 2026-11-26 | P1 | install + load (user report) | Manjaro, Plasma 6 | load OK, 2 QML errors | context menu failed to instantiate (`PlasmaExtras.Menu` has no `onClosed`); fixed via Status API (TD-009), checks extended to 58, re-test pending |
+| 2026-11-25 | P1 | install + load (user report) | Manjaro, Plasma 6 | load OK, 2 QML errors | context menu failed to instantiate (`PlasmaExtras.Menu` has no `onClosed`); fixed via Status API (TD-009), checks extended to 58, re-test pending |
+| 2026-11-25 | P1.1 | P1.1-V1 structural (automated, 85/85) | repository / CI | pass | DockView extracted; 27 new boundary checks (P1.1-01…P1.1-06); P0+P1 suites re-run |
+| — | P1/P1.1 | P1-01…P1-05 + P1.1-V2…V4 (manual) | target machine: pending | — | one install, one pass through § 3 and § 3.1 (includes the TD-009 fix re-test) |

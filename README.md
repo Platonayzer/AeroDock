@@ -3,11 +3,14 @@
 A lightweight, native application dock (macOS-style) for KDE Plasma 6 —
 implemented as a pure-QML Plasma widget (plasmoid).
 
-> **Status: P1 — Basic Dock (implemented, pending on-target testing).**
-> P0 delivered verified API research, architecture and an installable
-> skeleton. P1 delivers the working dock: pinned apps, launching, pin/unpin,
-> reordering, tooltips, hover feedback and a config dialog. Window grouping,
-> desktop filtering and animations arrive in P2–P4 (see `docs/`).
+> **Status: P1.1 — Dock View Extraction (implemented, pending on-target
+> testing).** P0 delivered verified API research, architecture and an
+> installable skeleton. P1 delivered the working dock: pinned apps,
+> launching, pin/unpin, reordering, tooltips, hover feedback and a config
+> dialog. P1.1 extracted the dock UI into a reusable `DockView` component
+> with no applet-root dependencies — the preparation for the custom panel
+> containment (P2). Window grouping, desktop filtering and animations
+> arrive in P2–P4 (see `docs/`).
 
 ## Requirements (target system)
 
@@ -66,7 +69,8 @@ AeroDock/
 │   ├── metadata.json       # KPlugin metadata, Plasma/Applet structure
 │   └── contents/
 │       ├── ui/
-│       │   ├── main.qml            # PlasmoidItem root, TasksModel, dock row
+│       │   ├── main.qml            # PlasmoidItem host: TasksModel, pinning, Layout
+│       │   ├── DockView.qml        # visual dock (reusable, no Plasmoid access)
 │       │   ├── DockBackground.qml  # rounded translucent background
 │       │   ├── DockIcon.qml        # icon delegate (tooltip, hover, indicator)
 │       │   ├── DockContextMenu.qml # pin/unpin, new window, move, configure
@@ -77,12 +81,13 @@ AeroDock/
 │   ├── 01-research.md          # verified API research (sources)
 │   ├── 02-architecture.md      # architecture + decision records
 │   ├── 03-verification-plan.md # test matrix per stage
-│   └── technical-decisions.md  # P1 implementation decisions
+│   └── technical-decisions.md  # P1/P1.1 implementation decisions
 ├── stages/
-│   └── P1-basic-dock.md    # P1 status, tests, limitations
+│   ├── P1-basic-dock.md        # P1 status, tests, limitations
+│   └── P1.1-dock-view.md       # P1.1 boundary, verification, limitations
 ├── src/                    # reserved for optional C++ (empty)
 └── tests/
-    └── validate.py         # structural validation (P0+P1, 58 checks)
+    └── validate.py         # structural validation (P0+P1+P1.1, 85 checks)
 ```
 
 ## Using the dock

@@ -5,7 +5,6 @@
 
 import QtQuick
 
-import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.extras as PlasmaExtras
 
@@ -17,6 +16,12 @@ PlasmaExtras.Menu {
     required property var tasksModel
     required property var modelIndex
     property int taskIndex: -1
+    // Edge the host dock is on (PlasmaCore.Types.*Edge); supplied by the
+    // host since P1.1 so the menu does not touch Plasmoid (TD-010).
+    property int edgeLocation: PlasmaCore.Types.BottomEdge
+    // Emitted instead of reaching into the applet root: the host decides
+    // how to open a settings dialog (TD-010).
+    signal configureRequested()
 
     readonly property var atm: TaskManager.AbstractTasksModel
 
@@ -25,11 +30,11 @@ PlasmaExtras.Menu {
     }
 
     placement: {
-        if (Plasmoid.location === PlasmaCore.Types.LeftEdge) {
+        if (menu.edgeLocation === PlasmaCore.Types.LeftEdge) {
             return PlasmaExtras.Menu.RightPosedTopAlignedPopup;
-        } else if (Plasmoid.location === PlasmaCore.Types.TopEdge) {
+        } else if (menu.edgeLocation === PlasmaCore.Types.TopEdge) {
             return PlasmaExtras.Menu.BottomPosedLeftAlignedPopup;
-        } else if (Plasmoid.location === PlasmaCore.Types.RightEdge) {
+        } else if (menu.edgeLocation === PlasmaCore.Types.RightEdge) {
             return PlasmaExtras.Menu.LeftPosedTopAlignedPopup;
         } else {
             return PlasmaExtras.Menu.TopPosedLeftAlignedPopup;
@@ -102,11 +107,6 @@ PlasmaExtras.Menu {
     PlasmaExtras.MenuItem {
         text: i18nc("menu action", "&Configure AeroDock…")
         icon: "preferences-system"
-        onClicked: {
-            const action = Plasmoid.internalAction("configure");
-            if (action) {
-                action.trigger();
-            }
-        }
+        onClicked: menu.configureRequested()
     }
 }

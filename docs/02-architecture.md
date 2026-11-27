@@ -17,24 +17,29 @@ in P0.
 ```
  Plasma panel (containment, provided by plasma-desktop)
  └── AeroDock applet (KPackage: Plasma/Applet, Id com.aerodock.plasma)
-     └── contents/ui/main.qml  (PlasmoidItem root)
-         ├── DockBackground.qml        [P1] rounded, translucent panel
-         ├── icon row (ListView)       [P1] delegates = DockIcon.qml
-         │     model ── TasksModel     [P2] org.kde.taskmanager 0.1
-         │              filters: filterByCurrentVirtualDesktop [P3]
-         │                       filterByActivity             [P3]
-         │                       filterByScreen               [P5]
-         │              pinning: launcherList (read/write)    [P1/P2]
-         ├── WindowMenu.qml            [P2] context menu on grouped icon
-         └── config UI                 [P5] KConfig XT settings dialog
-              schema: contents/config/main.xml
+     └── contents/ui/main.qml  (PlasmoidItem root — infrastructure host)
+         ├── TasksModel             [P1] single source of truth (ADR-002)
+         │     pinning: launcherList (read/write) → config    [P1/P2]
+         │     filters: filterByCurrentVirtualDesktop [P3]
+         │              filterByActivity             [P3]
+         │              filterByScreen               [P5]
+         └── DockView.qml          [P1.1] the visual dock (no Plasmoid deps)
+             ├── DockBackground.qml        [P1] rounded, translucent panel
+             ├── icon row (Repeater)       [P1] delegates = DockIcon.qml
+             │     model ── passed in by the host
+             ├── DockContextMenu.qml       [P1] pin/unpin, move, configure
+             └── config UI                 [P5] KConfig XT settings dialog
+                  schema: contents/config/main.xml
  Virtual desktop events: VirtualDesktopInfo signals  [P3]
  Activity events:       ActivityInfo signals          [P3]
 ```
 
 Stage annotations show when each component becomes real; everything in
 P0 except the applet skeleton and the config schema is structure, not
-code.
+code. Since P1.1 the visual dock (`DockView.qml`) is a self-contained
+component the host feeds with a model, appearance values and an edge
+location (TD-010) — the piece a custom Plasma Panel containment will
+host in P2.
 
 ## 2. Component structure
 
@@ -51,11 +56,12 @@ AeroDock/
 │   ├── metadata.json              # KPlugin metadata; KPackageStructure Plasma/Applet
 │   └── contents/
 │       ├── ui/
-│       │   ├── main.qml           # P0: PlasmoidItem root (delivered)
-│       │   ├── DockBackground.qml # P1
-│       │   ├── DockIcon.qml       # P1
-│       │   ├── DockLayout.qml     # P1: sizing, spacing, centering
-│       │   └── WindowMenu.qml     # P2
+│       │   ├── main.qml           # P1.1: PlasmoidItem host (model, pinning, Layout)
+│       │   ├── DockView.qml       # P1.1: visual dock (reusable, Plasmoid-free)
+│       │   ├── DockBackground.qml # P1 (parameterized in P1.1)
+│       │   ├── DockIcon.qml       # P1 (parameterized in P1.1)
+│       │   ├── DockContextMenu.qml# P1 (parameterized in P1.1)
+│       │   └── config.qml         # P5: config dialog pages
 │       └── config/main.xml        # P0: full KConfig XT schema (delivered)
 ├── src/                           # reserved: optional C++ (empty in P0)
 ├── tests/

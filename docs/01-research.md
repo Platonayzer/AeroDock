@@ -218,7 +218,7 @@ PlasmaExtras.Menu {
 }
 ```
 
-This section was added after the first on-target run (2026-11-26)
+This section was added after the first on-target run (2026-11-25)
 initially failed with `Cannot assign to non-existent property
 "onClosed"`; the notifications applet (`EditContextMenu.qml`) confirms
 the same `onStatusChanged` + `Status.Closed` idiom.
@@ -322,7 +322,7 @@ and icon). The additional roles are declared in
 | `AppPid` | process id, best-effort — **must not** be used for destructive actions |
 | `StackingOrder`, `LastActivated` | ordering metadata |
 | `ApplicationMenuServiceName`, `ApplicationMenuObjectPath` | app menu DBus addresses |
-| `IsHidden` | window hidden onscreen (≠ minimized) |
+| `IsHidden` | window hidden on screen (≠ minimized) |
 | `CanLaunchNewInstance` | new-instance launch possible |
 | `HasNoBorder`, `CanSetNoBorder` | no-border state (Plasma ≥ 6.4) |
 | `IsExcludedFromCapture` | hidden from screencasts (Plasma ≥ 6.6) |
@@ -439,5 +439,5 @@ AeroDock's full schema (all keys from specification § 6) ships in P0; see
 | 2026-11-24 | `ActivityInfo` full API + placeholder caveat | verified — `activityinfo.h` |
 | 2026-11-24 | `Plasmoid.configuration` read/write pattern | verified — libplasma `config` example applet |
 | 2026-11-24 | `SortMode` enum values | **UNVERIFIED** — follow-up R-01 |
-| 2026-11-26 | `PlasmaExtras.Menu` API (`status`/`statusChanged`/`PopupPlacement`, no `closed` signal) | verified — libplasma `qmenu.h` + notifications `EditContextMenu.qml` (fix for the on-target `onClosed` error) |
-| 2026-11-26 | task manager QML patterns: menu lifecycle, `makeModelIndex`, `data()`, `requestAddLauncher` | verified — plasma-desktop `applets/taskmanager/qml/ContextMenu.qml`, `main.qml`, `Task.qml` |
+| 2026-11-25 | `PlasmaExtras.Menu` API (`status`/`statusChanged`/`PopupPlacement`, no `closed` signal) | verified — libplasma `qmenu.h` + notifications `EditContextMenu.qml` (fix for the on-target `onClosed` error) |
+| 2026-11-25 | task manager QML patterns: menu lifecycle, `makeModelIndex`, `data()`, `requestAddLauncher` | verified — plasma-desktop `applets/taskmanager/qml/ContextMenu.qml`, `main.qml`, `Task.qml` |
