@@ -398,6 +398,122 @@ if meta and panel_meta:
 check(meta_path.is_file() and qml_path.is_file(),
       "S0-04 P1 package still present (no destructive changes)")
 
+# ---------------------------------------------------------------- S1 (runtime validation kit)
+# Structural contract of stage S1: the runtime validation kit for the
+# org.aerodock.panel Panel containment exists and is safe by construction.
+# S1 is a validation stage (no dock features): the kit must back up the
+# Plasma configuration before any panel test, must guard every removal
+# against the containment plugin id, must use only verified scripting-API
+# values, and must not introduce the forbidden "CustomPanel" literal.
+S1_DIR = ROOT / "tests" / "s1"
+S1_JS_DIR = S1_DIR / "js"
+
+S1_REQUIRED = [
+    "tests/s1/README.md",
+    "tests/s1/s1-backup-config.sh",
+    "tests/s1/s1-env-collect.sh",
+    "tests/s1/s1-verify-package.sh",
+    "tests/s1/s1-eval.sh",
+    "tests/s1/s1-list-panels.sh",
+    "tests/s1/s1-create-test-panel.sh",
+    "tests/s1/s1-remove-test-panel.sh",
+    "tests/s1/s1-restart-plasmashell.sh",
+    "tests/s1/s1-collect-logs.sh",
+    "tests/s1/js/s1-inspect-panels.js",
+    "tests/s1/js/s1-create-test-panel.js",
+    "tests/s1/js/s1-remove-test-panel.js",
+    "S1_REPORT.md",
+]
+
+for rel in S1_REQUIRED:
+    check((ROOT / rel).is_file(), f"S1-01 required file: {rel}")
+
+gitignore = read(ROOT / ".gitignore") if (ROOT / ".gitignore").is_file() else ""
+check("tests/s1/results/" in gitignore,
+      "S1-01 .gitignore ignores the kit results directory")
+
+# S1-02: kit shell scripts are safe by construction (shebang + strict mode).
+S1_SHELL = [rel for rel in S1_REQUIRED if rel.endswith(".sh")]
+for rel in S1_SHELL:
+    src = read(ROOT / rel)
+    check(src.startswith("#!"), f"S1-02 {rel} has a shebang")
+    check(any(line.startswith("set -e") for line in src.splitlines()[:25]),
+          f"S1-02 {rel} uses strict mode (set -e)")
+
+# S1-03: the backup script protects both Plasma config files and never
+# overwrites an existing backup.
+backup_src = read(S1_DIR / "s1-backup-config.sh")
+check("plasmashellrc" in backup_src
+      and "plasma-org.kde.plasma.desktop-appletsrc" in backup_src,
+      "S1-03 backup covers both Plasma config files")
+check("date +" in backup_src and ".bak" in backup_src,
+      "S1-03 backup uses timestamped file names")
+check("-e \"$dst\"" in backup_src and "cp -a" in backup_src,
+      "S1-03 backup never overwrites an existing backup")
+
+# S1-04: removal is guarded — only org.aerodock.panel containments may go.
+remove_sh = read(S1_DIR / "s1-remove-test-panel.sh")
+check("kreadconfig6" in remove_sh and "--group Containments" in remove_sh,
+      "S1-04 removal verifies the containment plugin via kreadconfig6")
+check('!= "org.aerodock.panel" ]' in remove_sh and "REFUSED" in remove_sh,
+      "S1-04 removal refuses non-AeroDock containments")
+remove_js = read(S1_JS_DIR / "s1-remove-test-panel.js")
+check("panelById" in remove_js and ".remove()" in remove_js,
+      "S1-04 removal JS removes by panelById(id).remove()")
+check("__PANEL_ID__" in remove_js and not re.search(r"panelById\(\d", remove_js),
+      "S1-04 removal JS is id-templated (no hardcoded ids)")
+
+# S1-05: the kit uses the verified scripting API only.
+eval_sh = read(S1_DIR / "s1-eval.sh")
+check("org.kde.PlasmaShell.evaluateScript" in eval_sh,
+      "S1-05 eval uses the org.kde.PlasmaShell.evaluateScript DBus method")
+create_js = read(S1_JS_DIR / "s1-create-test-panel.js")
+check('new Panel("org.aerodock.panel")' in create_js,
+      "S1-05 creation uses new Panel(\"org.aerodock.panel\")")
+inspect_js = read(S1_JS_DIR / "s1-inspect-panels.js")
+check("knownPanelTypes" in inspect_js and "panels()" in inspect_js,
+      "S1-05 inspection enumerates panels() and knownPanelTypes")
+for rel in ("js/s1-inspect-panels.js", "js/s1-create-test-panel.js",
+            "js/s1-remove-test-panel.js"):
+    src = read(S1_JS_DIR / rel.split("/")[-1])
+    check(src.count("{") == src.count("}"),
+          f"S1-05 {rel} braces balanced",
+          f"{src.count('{')} vs {src.count('}')}")
+    check("[AERODOCK-S1]" in src,
+          f"S1-05 {rel} tags print() output with [AERODOCK-S1]")
+kit_js = inspect_js + create_js + remove_js
+check('"FitContent"' not in kit_js and '"dodge"' not in kit_js
+      and '"Fit"' not in kit_js,
+      "S1-05 kit JS uses only verified string values (no FitContent/dodge)")
+
+# S1-06: the forbidden "CustomPanel" literal appears nowhere.
+for rel in ("panel/org.aerodock.panel/metadata.json",
+            "panel/org.aerodock.panel/contents/ui/main.qml",
+            "tests/s1/js/s1-inspect-panels.js",
+            "tests/s1/js/s1-create-test-panel.js",
+            "tests/s1/js/s1-remove-test-panel.js"):
+    check("CustomPanel" not in read(ROOT / rel),
+          f"S1-06 no CustomPanel literal in {rel}")
+
+# S1-07: the restart script asks before touching the session.
+restart_sh = read(S1_DIR / "s1-restart-plasmashell.sh")
+check("read -r -p" in restart_sh and "[y/N]" in restart_sh,
+      "S1-07 restart requires explicit confirmation")
+check("systemctl --user restart" in restart_sh
+      and "plasmashell --replace" in restart_sh,
+      "S1-07 restart checks the systemd unit and falls back to --replace")
+
+# S1-08: S1_REPORT.md carries the runtime test matrix contract.
+s1_report_path = ROOT / "S1_REPORT.md"
+if s1_report_path.is_file():
+    rep = read(s1_report_path)
+    for marker in ("13.1", "13.2", "13.3", "13.4", "13.5", "13.6", "13.7",
+                   "Test matrix", "USER CONFIRMATION", "NOT TESTED"):
+        check(marker in rep, f"S1-08 S1_REPORT.md contains '{marker}'")
+    check(re.search(r"S1 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
+                    rep) is not None,
+          "S1-08 S1_REPORT.md states one of the four verdicts")
+
 # ---------------------------------------------------------------- summary
 print()
 if FAILURES:

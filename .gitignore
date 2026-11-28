@@ -5,3 +5,6 @@ build/
 .kdev4/
 .vscode/
 *.kdev4
+
+# AeroDock S1 runtime validation kit — local outputs
+tests/s1/results/
