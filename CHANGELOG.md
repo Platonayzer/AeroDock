@@ -1,5 +1,33 @@
 # Changelog
 
+## S1 — Runtime Validation Kit (2026-11-28)
+
+### Added
+
+- `tests/s1/`: runtime validation kit for the `org.aerodock.panel` Panel
+  containment on the target Manjaro system — timestamped Plasma config
+  backups (`s1-backup-config.sh`), environment capture
+  (`s1-env-collect.sh`), installed-package verification
+  (`s1-verify-package.sh`), panel enumeration/creation/removal through
+  the `org.kde.PlasmaShell.evaluateScript` DBus scripting API
+  (`s1-eval.sh`, `s1-list-panels.sh`, `s1-create-test-panel.sh`,
+  `s1-remove-test-panel.sh`), an interactive Plasma Shell restart
+  procedure with id-set comparison (`s1-restart-plasmashell.sh`) and
+  journal log collection (`s1-collect-logs.sh`). Removal is guarded: it
+  refuses anything whose containment is not `plugin=org.aerodock.panel`.
+- `S1_REPORT.md`: stage report — environment separation, test matrix
+  (runtime items honestly `USER CONFIRMATION`/`NOT TESTED`), evidence,
+  the on-target procedure and the `S1 BLOCKED` verdict pending target
+  execution.
+- Structural checks S1-01…S1-08 in `tests/validate.py` (68 new checks,
+  total now 178): kit presence, safe-by-construction script rules,
+  verified scripting-API usage, no `CustomPanel` literal, report contract.
+
+### Unchanged
+
+- The `panel/org.aerodock.panel` package and all P1 files — S1 is a
+  validation stage; no product changes were required.
+
 ## P1.1 — Dock View Extraction (2026-11-25)
 
 ### Added
