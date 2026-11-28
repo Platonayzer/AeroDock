@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Email": "273357834+Platonayzer@users.noreply.github.com",
+                "Name": "Platonayzer"
+            }
+        ],
+        "Category": "Containments",
+        "Description": "Independent floating Dock for KDE Plasma 6",
+        "Icon": "preferences-desktop",
+        "Id": "org.aerodock.panel",
+        "License": "GPL-3.0-or-later",
+        "Name": "AeroDock",
+        "Version": "0.1.0",
+        "Website": "https://github.com/Platonayzer/AeroDock"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-ContainmentType": "Panel"
+}

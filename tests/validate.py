@@ -3,13 +3,15 @@
 # SPDX-FileCopyrightText: 2026 AeroDock contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# AeroDock — P0 structural validation (docs/03-verification-plan.md § 2.1).
+# AeroDock — structural validation (docs/03-verification-plan.md § 2.1).
 #
-# Checks the repository against the structural contract of stage P0:
-# required files exist, the Plasma 6 metadata rules are respected, the
-# QML entry point uses the verified root and imports, the KConfig XT
-# schema is well-formed, and configuration keys referenced from QML
-# exist in the schema.
+# Checks the repository against the structural contract of the stages:
+# P0 (applet skeleton), P1/P1.1 (basic dock, DockView extraction) and
+# S0 (the org.aerodock.panel Panel containment bootstrap). Required
+# files exist, the Plasma 6 metadata rules are respected, the QML entry
+# points use the verified roots and imports, the KConfig XT schema is
+# well-formed, and configuration keys referenced from QML exist in the
+# schema.
 #
 # Usage:  python3 tests/validate.py        (from any directory)
 # Exit code 0 = all checks passed.
@@ -314,6 +316,87 @@ if dockview_path.is_file():
           "P1.1-06 TasksModel lives in the host (main.qml)")
     check("pinnedLaunchers" in main_qml_src,
           "P1.1-06 pinning persistence lives in the host")
+
+# ---------------------------------------------------------------- S0 (panel bootstrap)
+# Structural contract of stage S0: the new org.aerodock.panel Panel
+# containment package exists alongside the P1 applet, declares itself
+# correctly to Plasma 6 (KPackageStructure, X-Plasma-ContainmentType
+# "Panel", minimum API version), stays minimal (no dock features yet),
+# and is clearly separated from package/ (the P1 applet stays intact).
+PANEL_ID = "org.aerodock.panel"
+PANEL_PACKAGE = ROOT / "panel" / PANEL_ID
+
+PANEL_PATHS = [
+    "panel/org.aerodock.panel/metadata.json",
+    "panel/org.aerodock.panel/contents/ui/main.qml",
+]
+
+for rel in PANEL_PATHS:
+    check((ROOT / rel).is_file(), f"S0-01 required file: {rel}")
+
+panel_meta_path = PANEL_PACKAGE / "metadata.json"
+panel_meta: dict = {}
+if panel_meta_path.is_file():
+    try:
+        panel_meta = json.loads(read(panel_meta_path))
+    except json.JSONDecodeError as exc:
+        check(False, "S0-02 panel metadata.json parses", str(exc))
+
+if panel_meta:
+    pk = panel_meta.get("KPlugin", {})
+    check(isinstance(pk, dict) and pk.get("Id") == PANEL_ID,
+          "S0-02 panel KPlugin.Id", f"expected {PANEL_ID!r}, got {pk.get('Id')!r}")
+    check(panel_meta.get("KPackageStructure") == "Plasma/Applet",
+          "S0-02 panel KPackageStructure", str(panel_meta.get("KPackageStructure")))
+    check(panel_meta.get("X-Plasma-ContainmentType") == "Panel",
+          "S0-02 panel X-Plasma-ContainmentType is Panel",
+          str(panel_meta.get("X-Plasma-ContainmentType")))
+    pmin = str(panel_meta.get("X-Plasma-API-Minimum-Version", ""))
+    check(pmin >= "6.0" and pmin.split(".")[0].isdigit(),
+          "S0-02 panel X-Plasma-API-Minimum-Version >= 6.0", pmin)
+    for key in ("Name", "Description", "Version", "License"):
+        check(bool(str(pk.get(key, ""))), f"S0-02 panel KPlugin.{key} non-empty")
+    check("NoDisplay" not in panel_meta and "NoDisplay" not in pk,
+          "S0-02 panel NoDisplay absent (panel must stay creatable)")
+    for legacy in ("X-Plasma-MainScript", "X-Plasma-API"):
+        check(legacy not in panel_meta, f"S0-02 panel legacy key absent: {legacy}")
+    check("ServiceTypes" not in pk, "S0-02 panel KPlugin.ServiceTypes absent")
+
+panel_qml_path = PANEL_PACKAGE / "contents" / "ui" / "main.qml"
+panel_qml = read(panel_qml_path) if panel_qml_path.is_file() else ""
+if panel_qml:
+    check("SPDX-License-Identifier" in panel_qml,
+          "S0-03 panel main.qml has SPDX header")
+    check(re.search(r"^\s*ContainmentItem\s*\{", panel_qml, re.MULTILINE) is not None,
+          "S0-03 panel root element is ContainmentItem")
+    check(re.search(r"^\s*PlasmoidItem\s*\{", panel_qml, re.MULTILINE) is None,
+          "S0-03 panel does not use PlasmoidItem")
+    check(re.search(r"^import org\.kde\.plasma\.plasmoid\s*$", panel_qml,
+                    re.MULTILINE) is not None,
+          "S0-03 panel imports org.kde.plasma.plasmoid (unversioned)")
+    versioned_s0 = re.findall(r"^import org\.kde\.[\w.]+\s+\d+\.\d+", panel_qml,
+                              re.MULTILINE)
+    check(not versioned_s0, "S0-03 panel has no versioned org.kde.* imports",
+          "; ".join(versioned_s0))
+    check(panel_qml.count("{") == panel_qml.count("}"),
+          "S0-03 panel main.qml braces balanced",
+          f"{panel_qml.count('{')} vs {panel_qml.count('}')}")
+    check("org.kde.taskmanager" not in panel_qml,
+          "S0-03 panel has no TaskManager (deferred to later stages)")
+    check(re.search(r"^\s*Timer\s*\{", panel_qml, re.MULTILINE) is None,
+          "S0-03 panel has no timers (S0 scope)")
+
+# S0-04: the P1 applet and the new panel containment coexist without
+# overlapping ids or destructive changes to package/.
+if meta and panel_meta:
+    p1_id = meta.get("KPlugin", {}).get("Id")
+    panel_id = panel_meta.get("KPlugin", {}).get("Id")
+    check(p1_id == PLUGIN_ID, "S0-04 P1 applet id unchanged", str(p1_id))
+    check(panel_id == PANEL_ID and p1_id != panel_id,
+          "S0-04 panel and applet ids are distinct",
+          f"{p1_id!r} vs {panel_id!r}")
+check(meta_path.is_file() and qml_path.is_file(),
+      "S0-04 P1 package still present (no destructive changes)")
 
 # ---------------------------------------------------------------- summary
 print()
