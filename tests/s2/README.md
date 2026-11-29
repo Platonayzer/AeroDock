@@ -1,0 +1,63 @@
+# AeroDock S2 — Dock Geometry Kit
+
+Stage S2 turns the working independent `org.aerodock.panel` Panel
+containment into a compact, centered, floating dock. The kit configures
+the **native PanelView window** through the Plasma scripting API
+(bottom / center / fit-content / floating / always-visible); the QML
+side reports its preferred content length and draws its own background.
+
+The stage contract and the reporting statuses (`PASS` / `FAIL` /
+`BLOCKED` / `NOT TESTED` / `USER CONFIRMATION`) are defined in
+`S2_REPORT.md` (§ 14.5). Runtime checks run on the target Manjaro
+machine — the dev environment has no Plasma session.
+
+## Prerequisites
+
+- The S1 stage completed: the package is installed and an AeroDock
+  panel instance exists (or you removed it and will create a new one
+  with the S2 defaults).
+- A running Plasma 6 Wayland session, `bash`, `journalctl`,
+  `kreadconfig6`, one of `qdbus`/`qdbus6`/`dbus-send`.
+
+Run every script as `bash tests/s2/<script>.sh`.
+
+## Scripts
+
+| # | Script | What it does | Changes anything? |
+|---|--------|--------------|-------------------|
+| 0 | `s2-configure-geometry.sh` | backs up the Plasma configs (via the S1 script), then applies bottom/center/fit/floating/none to the **existing** AeroDock panel (identified by `type`, never a guessed id; refuses if several exist) | panel geometry only |
+| 1 | `s2-create-dock.sh` | creates a **new** dock preconfigured with the same defaults (refuses when one already exists) | creates one panel |
+| 2 | `s2-verify-config.sh` | dumps the geometry from the scripting API and the persisted `plasmashellrc` `[PlasmaViews][Panel N]` entries | no |
+| — | `s2-eval.sh` | helper: run a JS file through `org.kde.PlasmaShell.evaluateScript` and show `[AERODOCK-S2]` journal lines | no |
+
+## Expected results
+
+Scripting API (runtime): `location=bottom alignment=center
+lengthMode=fit floating=true hiding=none`.
+
+`plasmashellrc` (persistence, enum-encoded): `panelLengthMode=1`,
+`alignment=4`, `floating=1`, `panelVisibility=0` in
+`[PlasmaViews][Panel <id>]` for the AeroDock containment id.
+
+Visual: a compact centered rounded dock at the bottom with a small gap
+from the screen edge; the width follows the placeholder count (edit
+`placeholderCount` in `panel/org.aerodock.panel/contents/ui/main.qml`,
+upgrade the package, restart plasmashell to see the width change).
+
+## Geometry model (one screen)
+
+```
+screen edge
+  ↑ 8 px native floating margin (PanelView, not QML)
+  ┌─────────────────────────────────┐  ← PanelView window (compact!)
+  │ internalMargin  ┌─────────────┐ │
+  │ (QML padding)   │ ◔ ◔ ◔ ◔ ◔ │ │  ← placeholder row (S2.3)
+  │                 └─────────────┘ │
+  └─────────────────────────────────┘
+  window length = row.implicitWidth + 2·internalMargin   (Layout.preferredWidth)
+```
+
+The window itself is sized by Plasma (`lengthMode=fit`): the shell
+`views/Panel.qml` forwards `Layout.preferredWidth` to `panel.length`
+and `PanelView::preferredSize()` shrinks the window to it. Nothing in
+the QML reads the window geometry back — no circular sizing.

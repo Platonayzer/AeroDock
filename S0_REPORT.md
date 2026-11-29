@@ -134,7 +134,7 @@ ContainmentItem {
 2. **Тип именно `"Panel"`** — штатные механизмы создания панелей Plasma
    фильтруют плагины по значению `X-Plasma-ContainmentType == "Panel"`;
    литерал `"CustomPanel"` этими механизмами не выбирается и потому не
-   используется. Сверено с upstream-примерами (см. п. 9 ниже).
+   используется. Сверено с upstream-примерами (см. п. 5 ниже).
 3. **Корень `ContainmentItem`** — верифицированный корневой элемент
    containment-пакета Plasma 6 (модуль `org.kde.plasma.plasmoid`,
    импорт без номера версии). `PlasmoidItem` не используется:
@@ -163,9 +163,10 @@ ContainmentItem {
    обязателен для Plasma 6.
 9. **Сверка метаданных с актуальными примерами Plasma 6** (upstream,
    зеркала github.com/KDE):
-   - настоящий containment панели по умолчанию —
-     `plasma-desktop/containments/panel` (`X-Plasma-ContainmentType:
-     "Panel"`, `NoDisplay: true`, `X-Plasma-API-Minimum-Version: "6.0"`);
+   - `plasma-workspace/containments/panel/metadata.json` не существует;
+     настоящий containment панели — `plasma-desktop/containments/panel`
+     (`X-Plasma-ContainmentType: "Panel"`, `NoDisplay: true`,
+     `X-Plasma-API-Minimum-Version: "6.0"`);
    - `plasma-mobile/containments/panel/metadata.json` — реальный QML
      Panel-containment **без** `NoDisplay`, `Category: "Containments"`
      (ближайший образец для нас);

@@ -158,8 +158,8 @@ gap.
 
 ### ADR-005 — The dock lives in a Plasma panel
 
-**Decision.** AeroDock is a panel applet (not a standalone window, not a
-custom containment).
+**Decision.** AeroDock is a panel applet (not a standalone window, not
+a custom containment).
 
 **Rationale.** On Wayland, application windows cannot position or
 layer themselves (spec § 3.7 forbids relying on unsupported global

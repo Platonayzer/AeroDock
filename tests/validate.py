@@ -514,6 +514,132 @@ if s1_report_path.is_file():
                     rep) is not None,
           "S1-08 S1_REPORT.md states one of the four verdicts")
 
+# ---------------------------------------------------------------- S2 (dock geometry)
+# Structural contract of stage S2: the panel containment reports a
+# content-driven preferred length, disables the system panel background
+# and draws its own, and the geometry kit configures the native
+# PanelView through the verified scripting API only. No fill-mode
+# layouts (they would defeat fit-content), no TaskManager yet (S3),
+# no timers/processes.
+S2_DIR = ROOT / "tests" / "s2"
+S2_JS_DIR = S2_DIR / "js"
+S2_PANEL_QML = ROOT / "panel" / "org.aerodock.panel" / "contents" / "ui" / "main.qml"
+
+S2_REQUIRED = [
+    "tests/s2/README.md",
+    "tests/s2/s2-eval.sh",
+    "tests/s2/s2-configure-geometry.sh",
+    "tests/s2/s2-create-dock.sh",
+    "tests/s2/s2-verify-config.sh",
+    "tests/s2/js/s2-configure-geometry.js",
+    "tests/s2/js/s2-create-dock.js",
+    "tests/s2/js/s2-inspect-geometry.js",
+    "S2_REPORT.md",
+]
+
+for rel in S2_REQUIRED:
+    check((ROOT / rel).is_file(), f"S2-01 required file: {rel}")
+
+s2_gitignore = read(ROOT / ".gitignore") if (ROOT / ".gitignore").is_file() else ""
+check("tests/s2/results/" in s2_gitignore,
+      "S2-01 .gitignore ignores the S2 kit results directory")
+
+# S2-02: the panel QML keeps the containment contract and the geometry model.
+if S2_PANEL_QML.is_file():
+    s2qml = read(S2_PANEL_QML)
+
+    check(re.search(r"^ContainmentItem \{", s2qml, re.M) is not None,
+          "S2-02 panel root is still ContainmentItem (S0 contract kept)")
+    check("PlasmoidItem" not in s2qml, "S2-02 no PlasmoidItem in the panel")
+    check("Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground" in s2qml,
+          "S2-02 system panel background disabled via NoBackground")
+    check(re.search(r"Layout\.preferredWidth:", s2qml) is not None,
+          "S2-02 preferred length reported via Layout.preferredWidth")
+    check(re.search(r"Layout\.preferredHeight:", s2qml) is not None,
+          "S2-02 preferred thickness reported via Layout.preferredHeight")
+    check(re.search(r"Layout\.fillWidth:\s*true", s2qml) is None,
+          "S2-02 no Layout.fillWidth (defeats fit-content; views/Panel.qml "
+          "would feed the screen width into panel.length)")
+    check(re.search(r"Layout\.fillHeight:\s*true", s2qml) is None,
+          "S2-02 no Layout.fillHeight")
+    check(s2qml.count("{") == s2qml.count("}"),
+          "S2-02 panel QML braces balanced",
+          f"{s2qml.count('{')} vs {s2qml.count('}')}")
+    check("import org.kde.taskmanager" not in s2qml.lower(),
+          "S2-02 no TaskManager in the panel (deferred to S3)")
+    check(not re.search(r"\bTimer\b", s2qml), "S2-02 no timers in the panel")
+    check("radius:" in s2qml, "S2-02 own rounded background drawn")
+    check("verticalPanel" in s2qml,
+          "S2-02 orientation-dependent sizing is isolated in one property")
+
+# S2-03: the geometry kit uses only verified scripting-API values.
+s2_cfg_js = read(S2_JS_DIR / "s2-configure-geometry.js") if (S2_JS_DIR / "s2-configure-geometry.js").is_file() else ""
+s2_create_js = read(S2_JS_DIR / "s2-create-dock.js") if (S2_JS_DIR / "s2-create-dock.js").is_file() else ""
+s2_kit_js = s2_cfg_js + s2_create_js
+
+check('"FitContent"' not in s2_kit_js and '"Fit"' not in s2_kit_js
+      and '"dodge"' not in s2_kit_js,
+      "S2-03 kit JS uses only verified string values (fit, none, ...)")
+check('p.lengthMode = "fit"' in s2_kit_js,
+      "S2-03 lengthMode set to the verified value \"fit\"")
+check('p.alignment = "center"' in s2_kit_js,
+      "S2-03 alignment set to the verified value \"center\"")
+check('p.location = "bottom"' in s2_kit_js,
+      "S2-03 location set to the verified value \"bottom\"")
+check("p.floating = true" in s2_kit_js, "S2-03 floating enabled")
+check('p.hiding = "none"' in s2_kit_js,
+      "S2-03 hiding set to the verified value \"none\" (always visible)")
+
+# S2-04: the kit is safe by construction.
+check(".type === \"org.aerodock.panel\"" in s2_cfg_js,
+      "S2-04 configure targets panels by type (no guessed ids)")
+check("REFUSED" in s2_cfg_js and "targets.length > 1" in s2_cfg_js,
+      "S2-04 configure refuses ambiguous multiple AeroDock panels")
+check("REFUSED" in s2_create_js and "already" in s2_create_js,
+      "S2-04 create refuses when an AeroDock panel already exists")
+check('new Panel("org.aerodock.panel")' in s2_create_js,
+      "S2-04 creation uses new Panel(\"org.aerodock.panel\")")
+for rel in ("js/s2-configure-geometry.js", "js/s2-create-dock.js",
+            "js/s2-inspect-geometry.js"):
+    src = read(S2_JS_DIR / rel.split("/")[-1])
+    check(src.count("{") == src.count("}"),
+          f"S2-04 {rel} braces balanced",
+          f"{src.count('{')} vs {src.count('}')}")
+    check("[AERODOCK-S2]" in src,
+          f"S2-04 {rel} tags print() output with [AERODOCK-S2]")
+
+# S2-05: kit shell scripts are safe by construction.
+for rel in ("s2-eval.sh", "s2-configure-geometry.sh",
+            "s2-create-dock.sh", "s2-verify-config.sh"):
+    src = read(S2_DIR / rel)
+    check(src.startswith("#!"), f"S2-05 {rel} has a shebang")
+    check(any(line.startswith("set -e") for line in src.splitlines()[:25]),
+          f"S2-05 {rel} uses strict mode (set -e)")
+
+# S2-06: every mutating S2 script backs up the Plasma configuration first.
+for rel, marker in (("s2-configure-geometry.sh", "s1-backup-config.sh"),
+                    ("s2-create-dock.sh", "s1-backup-config.sh")):
+    check(marker in read(S2_DIR / rel),
+          f"S2-06 {rel} runs the S1 config backup first")
+
+# S2-07: the verify script reads both runtime and persisted evidence.
+s2_verify_sh = read(S2_DIR / "s2-verify-config.sh")
+check("s2-inspect-geometry.js" in s2_verify_sh,
+      "S2-07 verify collects runtime scripting evidence")
+check("kreadconfig6" in s2_verify_sh and "--group PlasmaViews" in s2_verify_sh,
+      "S2-07 verify reads persisted [PlasmaViews][Panel N] entries")
+
+# S2-08: S2_REPORT.md carries the stage contract.
+s2_report_path = ROOT / "S2_REPORT.md"
+if s2_report_path.is_file():
+    rep2 = read(s2_report_path)
+    for marker in ("14.1", "14.2", "14.3", "14.4", "14.5", "14.6", "14.7",
+                   "14.8", "NOT TESTED"):
+        check(marker in rep2, f"S2-08 S2_REPORT.md contains '{marker}'")
+    check(re.search(r"S2 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
+                    rep2) is not None,
+          "S2-08 S2_REPORT.md states one of the four verdicts")
+
 # ---------------------------------------------------------------- summary
 print()
 if FAILURES:

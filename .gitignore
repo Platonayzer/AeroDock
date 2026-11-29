@@ -8,3 +8,6 @@ build/
 
 # AeroDock S1 runtime validation kit — local outputs
 tests/s1/results/
+
+# AeroDock S2 geometry kit — local outputs
+tests/s2/results/

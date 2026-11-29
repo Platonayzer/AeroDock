@@ -1,5 +1,50 @@
 # Changelog
 
+## S2 — Dock Geometry (2026-11-29)
+
+### Added
+
+- `panel/org.aerodock.panel/contents/ui/main.qml`: the S2 dock geometry —
+  content-driven sizing (`Layout.preferredWidth` = row implicit width +
+  internal margins; `fillWidth`/`fillHeight` deliberately unset so the
+  shell `views/Panel.qml` forwards the preferred size into `panel.length`
+  under `lengthMode=fit`), own rounded translucent background
+  (`#1b1d24`, 78 %, radius 16) with the system panel background disabled
+  via `Plasmoid.backgroundHints: NoBackground`, a temporary placeholder
+  row (S2.3, count-configurable) standing in for the S3 task icons, and
+  orientation-dependent sizing isolated in a single `verticalPanel`
+  property.
+- `tests/s2/`: geometry kit — `s2-configure-geometry.sh` (applies
+  bottom/center/fit/floating/none to the existing AeroDock panel,
+  selected by `type`, refuses ambiguous multiple instances, backs up the
+  Plasma configs first via the S1 script), `s2-create-dock.sh` (new dock
+  with the same defaults, refuses when one already exists),
+  `s2-verify-config.sh` (runtime scripting evidence + persisted
+  `[PlasmaViews][Panel N]` entries via kreadconfig6), `s2-eval.sh` and
+  three JS scripts using only verified scripting-API string values
+  (`"bottom"`, `"center"`, `"fit"`, `"none"` — confirmed against
+  plasma-workspace 6.8.3 `shell/scripting/panel.cpp`).
+- `S2_REPORT.md`: stage report — geometry model traced to the
+  plasma-workspace/plasma-desktop sources, changed files, configuration
+  semantics (existing instance / new installs / persistence), QML
+  sizing without circular dependencies, runtime test matrix
+  (`NOT TESTED` in dev, user procedure §15), performance notes and the
+  `S2 BLOCKED` verdict pending target execution.
+
+### Changed
+
+- `tests/validate.py`: new S2 section S2-01…S2-08 (60 new checks, total
+  now 238): kit presence, QML geometry contract (no fill modes,
+  NoBackground, no TaskManager/timers), verified scripting values,
+  kit safety rules, config backups, dual-source verification, report
+  contract.
+- `.gitignore`: ignore `tests/s2/results/`.
+
+### Unchanged
+
+- `package/` (the P1 applet) — S2 touches only the panel containment
+  and test infrastructure.
+
 ## S1 — Runtime Validation Kit (2026-11-28)
 
 ### Added
