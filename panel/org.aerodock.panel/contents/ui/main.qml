@@ -16,10 +16,11 @@
         (vertical). views/Panel.qml of the shell package forwards that
         value to PanelView.length, and with lengthMode "fit" the window
         hugs the content;
-      * Layout.fillWidth/fillHeight are intentionally NEVER set: when
-        they are, views/Panel.qml feeds the full screen size into
-        panel.length instead of the preferred size (verified in
-        plasma-desktop 6.8.3 views/Panel.qml:275-304);
+      * Layout.fillWidth/fillHeight are set EXPLICITLY to false: when they
+        evaluate truthy, views/Panel.qml of the shell package feeds the
+        full screen size into panel.length instead of the preferred size
+        (verified in plasma-desktop 6.8.3 views/Panel.qml:275-304; the
+        stock panel does the same explicit-boolean pattern);
       * the background is drawn here (rounded, translucent) and the
         system panel background is disabled via
         Plasmoid.backgroundHints: NoBackground — the standard
@@ -30,8 +31,10 @@
 
     Sizing model (horizontal panel, the S2 target):
         Layout.preferredWidth = row.implicitWidth + 2 * internalMargin
-        height               = panel.thickness (set by Plasma; the QML
-                               only fills the available thickness).
+        height               = panel.thickness (set by Plasma via the
+                               scripting `height` property / the
+                               [Defaults] config; the QML only reports
+                               the content height it needs).
 
     There is no circular dependency: the row implicit size derives only
     from its children (static placeholders); preferredWidth derives
@@ -79,13 +82,28 @@ ContainmentItem {
     // Preferred LENGTH along the panel axis: content + both internal
     // margins. Never derived from the window/screen — no fixed
     // screen-width assumptions, no feedback loop.
-    // NOTE: fillWidth/fillHeight must stay unset (see file header).
+    //
+    // RUNTIME FIX (S2 post-acceptance, 2026-11-29): fillWidth/fillHeight
+    // are now set EXPLICITLY to false. Merely leaving them unset was not
+    // enough: views/Panel.qml:293-300 forwards the full screen width into
+    // panel.length whenever Layout.fillWidth evaluates truthy, and the
+    // stock panel also computes it as an explicit boolean binding
+    // (containments/panel/main.qml:29-34). An explicit false keeps the
+    // preferred-size path active in every ordering of the Plasma
+    // startup/restore sequence.
+    //
+    // On the thickness axis the containment never reports a fake value
+    // any more: preferredHeight is the real content height (the window
+    // thickness itself is owned by Plasma — set via the scripting
+    // `height` property / [Defaults] config, NOT from QML).
+    Layout.fillWidth: false
+    Layout.fillHeight: false
     Layout.preferredWidth: verticalPanel
-        ? Kirigami.Units.iconSizes.medium // thickness axis; Plasma decides the real value
+        ? dockRow.childrenRect.width // thickness axis; Plasma decides the real value
         : dockRow.implicitWidth + 2 * internalMargin
     Layout.preferredHeight: verticalPanel
         ? dockRow.implicitHeight + 2 * internalMargin
-        : Kirigami.Units.iconSizes.medium // thickness axis; Plasma decides the real value
+        : dockRow.childrenRect.height + 2 * internalMargin // content; Plasma decides the window thickness
 
     // ---- Own background (S2.4) ----------------------------------------------
     // Independent geometry: fills the containment item. The native

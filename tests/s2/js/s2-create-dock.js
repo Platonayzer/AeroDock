@@ -39,6 +39,15 @@ if (already > 0) {
     p.lengthMode = "fit";      // window length follows content
     p.floating = true;         // native floating gap from the edge
     p.hiding = "none";         // always visible (S2)
+    p.height = 64;             // window thickness: content 48 + 2 * margin 8
+
+    // RUNTIME FIX (2026-11-29): at `new Panel(...)` time the panel has
+    // no view yet, so the scripting setters above write to the config
+    // groups that PanelView::restore() reads with DIFFERENT defaults —
+    // in particular panelLengthMode defaults to FillAvailable there
+    // (panelview.cpp:861). Re-assert the geometry after plasmashell
+    // creates the view: run s2-configure-geometry.sh (the script prints
+    // this reminder below as well).
 
     print("[AERODOCK-S2] CREATED AeroDock dock id=" + p.id
           + " type=" + p.type
@@ -49,4 +58,7 @@ if (already > 0) {
           + " hiding=" + p.hiding);
     print("[AERODOCK-S2] TO REMOVE THIS DOCK LATER RUN:");
     print("[AERODOCK-S2]   tests/s1/s1-remove-test-panel.sh " + p.id);
+    print("[AERODOCK-S2] NOTE: geometry was set while the panel had no view");
+    print("[AERODOCK-S2] yet (new Panel). After plasmashell creates it, run");
+    print("[AERODOCK-S2] bash tests/s2/s2-configure-geometry.sh to re-assert");
 }
