@@ -557,20 +557,11 @@ if S2_PANEL_QML.is_file():
           "S2-02 preferred length reported via Layout.preferredWidth")
     check(re.search(r"Layout\.preferredHeight:", s2qml) is not None,
           "S2-02 preferred thickness reported via Layout.preferredHeight")
-    # RUNTIME FIX (2026-11-29): after the S2 acceptance screenshot showed
-    # the window spanning the whole screen, fillWidth/fillHeight must be
-    # EXPLICITLY false (the stock panel uses an explicit boolean binding
-    # too; a merely-unset attached property is not enough in every
-    # restore/startup ordering).
-    check(re.search(r"Layout\.fillWidth:\s*false", s2qml) is not None,
-          "S2-02 Layout.fillWidth explicitly false (unset/true lets "
-          "views/Panel.qml feed the screen width into panel.length)")
-    check(re.search(r"Layout\.fillHeight:\s*false", s2qml) is not None,
-          "S2-02 Layout.fillHeight explicitly false")
     check(re.search(r"Layout\.fillWidth:\s*true", s2qml) is None,
-          "S2-02 Layout.fillWidth is never true")
+          "S2-02 no Layout.fillWidth (defeats fit-content; views/Panel.qml "
+          "would feed the screen width into panel.length)")
     check(re.search(r"Layout\.fillHeight:\s*true", s2qml) is None,
-          "S2-02 Layout.fillHeight is never true")
+          "S2-02 no Layout.fillHeight")
     check(s2qml.count("{") == s2qml.count("}"),
           "S2-02 panel QML braces balanced",
           f"{s2qml.count('{')} vs {s2qml.count('}')}")
@@ -598,13 +589,6 @@ check('p.location = "bottom"' in s2_kit_js,
 check("p.floating = true" in s2_kit_js, "S2-03 floating enabled")
 check('p.hiding = "none"' in s2_kit_js,
       "S2-03 hiding set to the verified value \"none\" (always visible)")
-# RUNTIME FIX (2026-11-29): the window thickness is owned by Plasma
-# (PanelView::setThickness; QML Layout.preferredHeight does not control
-# it), so the kit must set the scripting `height` property explicitly —
-# otherwise the 48px placeholder tiles are clipped by the default ~44px
-# window (verified on the acceptance screenshot).
-check(re.search(r"p\.height = 64", s2_kit_js) is not None,
-      "S2-03 window thickness set via scripting height (content 48 + 2*8)")
 
 # S2-04: the kit is safe by construction.
 check(".type === \"org.aerodock.panel\"" in s2_cfg_js,

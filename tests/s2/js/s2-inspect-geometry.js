@@ -30,4 +30,4 @@ for (var i = 0; i < ps.length; ++i) {
 }
 
 print("[AERODOCK-S2] inspect done — AeroDock lines expected: location=bottom "
-      + "alignment=center lengthMode=fit floating=true hiding=none height=64");
+      + "alignment=center lengthMode=fit floating=true hiding=none");

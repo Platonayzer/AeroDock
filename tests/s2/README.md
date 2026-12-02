@@ -25,7 +25,7 @@ Run every script as `bash tests/s2/<script>.sh`.
 
 | # | Script | What it does | Changes anything? |
 |---|--------|--------------|-------------------|
-| 0 | `s2-configure-geometry.sh` | backs up the Plasma configs (via the S1 script), then applies bottom/center/fit/floating/none/height=64 to the **existing** AeroDock panel (identified by `type`, never a guessed id; refuses if several exist). If the panel was just created, run this script AGAIN once plasmashell finished creating its view — geometry applied before the view exists does not take effect (runtime lesson of 2026-11-29) | panel geometry only |
+| 0 | `s2-configure-geometry.sh` | backs up the Plasma configs (via the S1 script), then applies bottom/center/fit/floating/none to the **existing** AeroDock panel (identified by `type`, never a guessed id; refuses if several exist) | panel geometry only |
 | 1 | `s2-create-dock.sh` | creates a **new** dock preconfigured with the same defaults (refuses when one already exists) | creates one panel |
 | 2 | `s2-verify-config.sh` | dumps the geometry from the scripting API and the persisted `plasmashellrc` `[PlasmaViews][Panel N]` entries | no |
 | — | `s2-eval.sh` | helper: run a JS file through `org.kde.PlasmaShell.evaluateScript` and show `[AERODOCK-S2]` journal lines | no |
