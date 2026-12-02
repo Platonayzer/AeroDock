@@ -34,7 +34,9 @@
 ### Changed
 
 - `tests/validate.py`: new S2 section S2-01…S2-08 (60 new checks, total
-  now 238): kit presence, QML geometry contract (no fill modes,
+  now 238; post-acceptance fix of 2026-11-29 raised it to 241 — see
+  the runtime-defect section): kit presence, QML geometry contract
+  (explicit fillWidth/fillHeight false,
   NoBackground, no TaskManager/timers), verified scripting values,
   kit safety rules, config backups, dual-source verification, report
   contract.
@@ -44,6 +46,43 @@
 
 - `package/` (the P1 applet) — S2 touches only the panel containment
   and test infrastructure.
+
+
+### S2 runtime fix (2026-11-29, post first acceptance)
+
+First runtime acceptance showed the dock window spanning the whole screen
+with the placeholder tiles clipped vertically and spread into equal giant
+cells. Root causes (all verified against plasma-workspace/desktop sources):
+(1) lengthMode=fit never became active — geometry could be applied before
+the panel view existed and PanelView::restore() defaults to FillAvailable;
+(2) the window thickness is owned by Plasma (scripting `height` /
+[Defaults] thickness config) and the S2 kit never set it, so the 48px
+content was clipped by the ~44px window; (3) the RowLayout stretched the
+tiles across the full-width window. Fix: explicit `Layout.fillWidth:
+false` / `Layout.fillHeight: false` in the containment QML (the stock
+panel pattern), real content height in `Layout.preferredHeight`,
+`p.height = 64` in both kit JS scripts, `thickness` read in
+s2-verify-config.sh, and a reminder to re-apply geometry after the view
+exists. Validator: 238 -> 241 checks.
+
+### S2 adaptive tiles + kit versioning (2026-12-02, S2-KIT-V3)
+
+Second acceptance round ("the tiles do not adapt to the panel size: a
+thicker panel just covers them, a thinner one leaves them sticking
+out") — the user had received a stale pre-fix kit (the downloadable
+archives were not rebuilt), but the report exposed a real limitation
+of the first fix: the tiles were a fixed 48px, so any other window
+thickness clipped them or added dead margins. Fix: the placeholder
+tile edge is now adaptive — `tileEdge = clamp(thickness -
+2*internalMargin, 8, placeholderMaxSize=48)` computed from the current
+containment size, so the tiles can never overflow the capsule; the
+content row switched from an `anchors.fill` RowLayout (which spreads
+extra width evenly across cells) to a centered `Row` that never
+stretches its children; `Layout.preferredHeight` now reports the
+fitting content (`tileEdge + 2*internalMargin`). Every kit file and
+the panel QML carry a `S2-KIT-V3` version banner (s2-verify-config.sh
+prints it first) so a stale kit is identifiable at a glance. Validator:
+241 -> 252 checks (S2-02 adaptivity checks, new S2-09 banner checks).
 
 ## S1 — Runtime Validation Kit (2026-11-28)
 

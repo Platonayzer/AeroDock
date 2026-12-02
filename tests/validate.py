@@ -557,11 +557,20 @@ if S2_PANEL_QML.is_file():
           "S2-02 preferred length reported via Layout.preferredWidth")
     check(re.search(r"Layout\.preferredHeight:", s2qml) is not None,
           "S2-02 preferred thickness reported via Layout.preferredHeight")
+    # RUNTIME FIX (2026-11-29): after the S2 acceptance screenshot showed
+    # the window spanning the whole screen, fillWidth/fillHeight must be
+    # EXPLICITLY false (the stock panel uses an explicit boolean binding
+    # too; a merely-unset attached property is not enough in every
+    # restore/startup ordering).
+    check(re.search(r"Layout\.fillWidth:\s*false", s2qml) is not None,
+          "S2-02 Layout.fillWidth explicitly false (unset/true lets "
+          "views/Panel.qml feed the screen width into panel.length)")
+    check(re.search(r"Layout\.fillHeight:\s*false", s2qml) is not None,
+          "S2-02 Layout.fillHeight explicitly false")
     check(re.search(r"Layout\.fillWidth:\s*true", s2qml) is None,
-          "S2-02 no Layout.fillWidth (defeats fit-content; views/Panel.qml "
-          "would feed the screen width into panel.length)")
+          "S2-02 Layout.fillWidth is never true")
     check(re.search(r"Layout\.fillHeight:\s*true", s2qml) is None,
-          "S2-02 no Layout.fillHeight")
+          "S2-02 Layout.fillHeight is never true")
     check(s2qml.count("{") == s2qml.count("}"),
           "S2-02 panel QML braces balanced",
           f"{s2qml.count('{')} vs {s2qml.count('}')}")
@@ -571,6 +580,28 @@ if S2_PANEL_QML.is_file():
     check("radius:" in s2qml, "S2-02 own rounded background drawn")
     check("verticalPanel" in s2qml,
           "S2-02 orientation-dependent sizing is isolated in one property")
+    # S2-KIT-V3 (2026-12-02, user report "tiles stick out / do not adapt
+    # to the panel size"): the placeholder tiles must be ADAPTIVE —
+    # derived from the containment thickness axis, never a fixed edge.
+    # A fixed 48px tile overflows a thinner window and is merely covered
+    # by a thicker one (measured on the acceptance screenshots).
+    check("S2-KIT-V3" in s2qml,
+          "S2-02 panel QML carries the kit-version banner S2-KIT-V3")
+    check("tileEdge" in s2qml,
+          "S2-02 adaptive tile edge property present (tileEdge)")
+    check(re.search(r"placeholderMaxSize", s2qml) is not None,
+          "S2-02 tile edge clamped by placeholderMaxSize (48px cap)")
+    check(re.search(r"Math\.\s*min\(\s*placeholderMaxSize", s2qml) is not None,
+          "S2-02 tileEdge = min(placeholderMaxSize, available) — follows the panel thickness")
+    check(re.search(r"property real tileEdge", s2qml) is not None,
+          "S2-02 tileEdge is a computed property (re-evaluates on resize)")
+    # The content row must NOT be an anchors.fill RowLayout: Qt Layouts
+    # distribute extra width evenly across cells, which scattered the
+    # tiles across a too-wide window (D3 of the 2026-11-29 analysis).
+    check(re.search(r"RowLayout\s*\{", s2qml) is None,
+          "S2-02 content row is NOT a RowLayout (no equal-cell stretching)")
+    check(re.search(r"anchors\.centerIn:\s*parent", s2qml) is not None,
+          "S2-02 content row is centered (anchors.centerIn), not stretched")
 
 # S2-03: the geometry kit uses only verified scripting-API values.
 s2_cfg_js = read(S2_JS_DIR / "s2-configure-geometry.js") if (S2_JS_DIR / "s2-configure-geometry.js").is_file() else ""
@@ -589,6 +620,13 @@ check('p.location = "bottom"' in s2_kit_js,
 check("p.floating = true" in s2_kit_js, "S2-03 floating enabled")
 check('p.hiding = "none"' in s2_kit_js,
       "S2-03 hiding set to the verified value \"none\" (always visible)")
+# RUNTIME FIX (2026-11-29): the window thickness is owned by Plasma
+# (PanelView::setThickness; QML Layout.preferredHeight does not control
+# it), so the kit must set the scripting `height` property explicitly —
+# otherwise the 48px placeholder tiles are clipped by the default ~44px
+# window (verified on the acceptance screenshot).
+check(re.search(r"p\.height = 64", s2_kit_js) is not None,
+      "S2-03 window thickness set via scripting height (48px tile target)")
 
 # S2-04: the kit is safe by construction.
 check(".type === \"org.aerodock.panel\"" in s2_cfg_js,
@@ -634,11 +672,23 @@ s2_report_path = ROOT / "S2_REPORT.md"
 if s2_report_path.is_file():
     rep2 = read(s2_report_path)
     for marker in ("14.1", "14.2", "14.3", "14.4", "14.5", "14.6", "14.7",
-                   "14.8", "NOT TESTED"):
+                   "14.8", "14.10", "NOT TESTED"):
         check(marker in rep2, f"S2-08 S2_REPORT.md contains '{marker}'")
     check(re.search(r"S2 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
                     rep2) is not None,
           "S2-08 S2_REPORT.md states one of the four verdicts")
+
+# S2-09: kit files carry the S2-KIT-V3 version banner (2026-12-02).
+# The user twice received a stale pre-fix kit (downloaded archives did
+# not match the fixed branch); every mutating/verifying kit file now
+# declares its version so a stale kit is identifiable at a glance.
+for rel, src in (("js/s2-configure-geometry.js", s2_cfg_js),
+                 ("js/s2-create-dock.js", s2_create_js),
+                 ("s2-verify-config.sh", read(S2_DIR / "s2-verify-config.sh")),
+                 ("s2-configure-geometry.sh",
+                  read(S2_DIR / "s2-configure-geometry.sh"))):
+    check("S2-KIT-V3" in src,
+          f"S2-09 {rel} carries the kit-version banner S2-KIT-V3")
 
 # ---------------------------------------------------------------- summary
 print()

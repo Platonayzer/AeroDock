@@ -28,6 +28,8 @@ plasmashellrc="$CONFIG_DIR/plasmashellrc"
 
 {
     echo "AeroDock S2 — geometry verification"
+    echo "kit version: S2-KIT-V3 (2026-12-02) — if you see no version line,"
+    echo "             you are running an OLD kit; re-download fulltree.zip"
     echo "date: $(date -Is)"
     echo
 
@@ -55,11 +57,21 @@ plasmashellrc="$CONFIG_DIR/plasmashellrc"
                           --key "$key" 2>/dev/null || true)"
                 echo "  $key = ${val:-(not written yet — Plasma still uses the default)}"
             done
+            # RUNTIME FIX check: the window thickness lives in [Defaults]
+            # (written by the scripting `height` setter via
+            # PanelView::setThickness; panelview.cpp:272-281).
+            tval="$(kreadconfig6 --file "$plasmashellrc" \
+                       --group PlasmaViews --group "Panel $id" --group Defaults \
+                       --key thickness 2>/dev/null || true)"
+            echo "  thickness ([Defaults]) = ${tval:-(not written — the window uses the Plasma default; run s2-configure-geometry.sh)}"
         done
         echo
         echo "Expected values (plasma-workspace enum encoding):"
         echo "  panelLengthMode = 1 (FitContent)   alignment = 4 (AlignCenter)"
         echo "  floating = 1 (true)                panelVisibility = 0 (NormalPanel)"
+        echo "  thickness = 64 (target: 48px tiles + 2 * 8 margin; S2-KIT-V3"
+        echo "               tiles are adaptive — a different thickness"
+        echo "               rescales them instead of clipping)"
         echo
         echo "Screen-resolution groups ([PlasmaViews][Panel N][HorizontalXXX]) may"
         echo "additionally hold per-resolution thickness/length entries."
@@ -69,4 +81,7 @@ plasmashellrc="$CONFIG_DIR/plasmashellrc"
 echo
 echo "[s2-verify] Evidence saved to $out"
 echo "[s2-verify] Compare section [1] with: location=bottom alignment=center"
-echo "[s2-verify]   lengthMode=fit floating=true hiding=none"
+echo "[s2-verify]   lengthMode=fit floating=true hiding=none height=64"
+echo "[s2-verify] If lengthMode=fill or the window spans the whole screen:"
+echo "[s2-verify]   the geometry was applied before the panel view existed."
+echo "[s2-verify]   Re-run: bash tests/s2/s2-configure-geometry.sh"

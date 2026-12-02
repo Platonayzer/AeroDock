@@ -7,6 +7,7 @@
 # AeroDock panel (task §4). Backs up both Plasma config files first
 # (reusing the S1 backup script, which never overwrites an existing
 # backup), then runs js/s2-configure-geometry.js.
+# Kit version: S2-KIT-V3 (2026-12-02).
 #
 # The script configures ONLY the org.aerodock.panel instance (selected
 # by type). It refuses when several AeroDock instances exist; other
