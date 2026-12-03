@@ -381,8 +381,16 @@ if panel_qml:
     check(panel_qml.count("{") == panel_qml.count("}"),
           "S0-03 panel main.qml braces balanced",
           f"{panel_qml.count('{')} vs {panel_qml.count('}')}")
-    check("org.kde.taskmanager" not in panel_qml,
-          "S0-03 panel has no TaskManager (deferred to later stages)")
+    # S3.1 amendment (2026-12-03): the production TasksModel integration
+    # landed in the panel containment, so the former "no TaskManager
+    # (deferred to later stages)" clause is replaced by its positive
+    # form: the import must be the verified namespaced, versionless one
+    # (identical to plasma-desktop 6.8 applets/taskmanager/qml/
+    # main.qml:20). The full model contract is enforced by the S3
+    # section below.
+    check(re.search(r"^import org\.kde\.taskmanager as TaskManager\s*$",
+                    panel_qml, re.MULTILINE) is not None,
+          "S0-03 panel imports org.kde.taskmanager as TaskManager (S3.1)")
     check(re.search(r"^\s*Timer\s*\{", panel_qml, re.MULTILINE) is None,
           "S0-03 panel has no timers (S0 scope)")
 
@@ -455,7 +463,7 @@ check("-e \"$dst\"" in backup_src and "cp -a" in backup_src,
 remove_sh = read(S1_DIR / "s1-remove-test-panel.sh")
 check("kreadconfig6" in remove_sh and "--group Containments" in remove_sh,
       "S1-04 removal verifies the containment plugin via kreadconfig6")
-check('!= "org.aerodock.panel" ]' in remove_sh and "REFUSED" in remove_sh,
+check('!="org.aerodock.panel" ]' in remove_sh and "REFUSED" in remove_sh,
       "S1-04 removal refuses non-AeroDock containments")
 remove_js = read(S1_JS_DIR / "s1-remove-test-panel.js")
 check("panelById" in remove_js and ".remove()" in remove_js,
@@ -519,8 +527,9 @@ if s1_report_path.is_file():
 # content-driven preferred length, disables the system panel background
 # and draws its own, and the geometry kit configures the native
 # PanelView through the verified scripting API only. No fill-mode
-# layouts (they would defeat fit-content), no TaskManager yet (S3),
-# no timers/processes.
+# layouts (they would defeat fit-content), no timers/processes. (The
+# former "no TaskManager yet (S3)" clause was superseded by the S3
+# section in S3.1.)
 S2_DIR = ROOT / "tests" / "s2"
 S2_JS_DIR = S2_DIR / "js"
 S2_PANEL_QML = ROOT / "panel" / "org.aerodock.panel" / "contents" / "ui" / "main.qml"
@@ -574,8 +583,12 @@ if S2_PANEL_QML.is_file():
     check(s2qml.count("{") == s2qml.count("}"),
           "S2-02 panel QML braces balanced",
           f"{s2qml.count('{')} vs {s2qml.count('}')}")
-    check("import org.kde.taskmanager" not in s2qml.lower(),
-          "S2-02 no TaskManager in the panel (deferred to S3)")
+    # S3.1 amendment (2026-12-03): the former "no TaskManager in the
+    # panel (deferred to S3)" clause is superseded by the S3 section
+    # below — the TasksModel integration IS the S3.1 contract. The
+    # S2 geometry rules of this section keep holding WITH the model
+    # present (re-checked against the same file here; the S3-10 checks
+    # additionally pin the content-driven sizing chain).
     check(not re.search(r"\bTimer\b", s2qml), "S2-02 no timers in the panel")
     check("radius:" in s2qml, "S2-02 own rounded background drawn")
     check("verticalPanel" in s2qml,
@@ -689,6 +702,225 @@ for rel, src in (("js/s2-configure-geometry.js", s2_cfg_js),
                   read(S2_DIR / "s2-configure-geometry.sh"))):
     check("S2-KIT-V3" in src,
           f"S2-09 {rel} carries the kit-version banner S2-KIT-V3")
+
+# ---------------------------------------------------------------- S3 (model integration, S3.1)
+# Structural contract of stage S3.1: production TasksModel configuration
+# and pinned-launcher persistence (S3_IMPLEMENTATION_PLAN § 6.2, § 8,
+# § 10.6; S3.1_REPORT.md). Exactly one TasksModel lives in the panel
+# containment host, configured with the dock semantics; the pin list
+# persists through KConfig XT (group Pinned, key pinnedLaunchers,
+# StringList) and is kept in two-way sync with TasksModel.launcherList;
+# the view is attached only after the initial model configuration; the
+# S2 geometry chain is preserved; no timers, no polling, no parallel
+# launcher arrays; the P1 applet under package/ is untouched (S3.1 adds
+# launchInPlace ONLY in the panel — P1's documented omission stays
+# as-is in the preserved legacy product).
+S3_DIR = ROOT / "tests" / "s3.1"
+PANEL_MAIN_QML = PANEL_PACKAGE / "contents" / "ui" / "main.qml"
+PANEL_SCHEMA = PANEL_PACKAGE / "contents" / "config" / "main.xml"
+s3qml = read(PANEL_MAIN_QML) if PANEL_MAIN_QML.is_file() else ""
+
+S3_REQUIRED = [
+    "panel/org.aerodock.panel/contents/config/main.xml",
+    "tests/s3.1/README.md",
+    "tests/s3.1/s3.1-verify-pinned.sh",
+    "tests/s3.1/s3.1-seed-pinned.sh",
+    "S3.1_REPORT.md",
+]
+
+for rel in S3_REQUIRED:
+    check((ROOT / rel).is_file(), f"S3-01 required file: {rel}")
+
+# S3-02: the panel KConfig XT schema — group [Pinned], entry
+# pinnedLaunchers of type StringList, minimal (no unrelated keys), and
+# an EMPTY default (no silent preinstalled pins).
+panel_config_keys: set[str] = set()
+if PANEL_SCHEMA.is_file():
+    try:
+        tree3 = ET.parse(PANEL_SCHEMA)
+        r3 = tree3.getroot()
+        ns3 = r3.tag.split("}")[0] + "}" if "}" in r3.tag else ""
+        check(r3.tag.endswith("kcfg"), "S3-02 panel schema root element is kcfg",
+              r3.tag)
+        groups3 = [g.get("name") for g in r3.findall(f"{ns3}group")]
+        check(groups3 == ["Pinned"],
+              "S3-02 panel schema has exactly one group 'Pinned'", str(groups3))
+        entries3 = [e for g in r3.findall(f"{ns3}group")
+                    if g.get("name") == "Pinned" for e in g.findall(f"{ns3}entry")]
+        entry_names3 = [e.get("name") for e in entries3]
+        check(entry_names3 == ["pinnedLaunchers"],
+              "S3-02 single entry 'pinnedLaunchers' (minimal schema)",
+              str(entry_names3))
+        pin3 = entries3[0] if entries3 else None
+        check(pin3 is not None and pin3.get("type") == "StringList",
+              "S3-02 pinnedLaunchers is a StringList",
+              pin3.get("type") if pin3 is not None else "-")
+        check(pin3 is not None and pin3.find(f"{ns3}label") is not None,
+              "S3-02 pinnedLaunchers carries a label")
+        default3 = pin3.find(f"{ns3}default") if pin3 is not None else None
+        check(default3 is not None and not (default3.text or "").strip(),
+              "S3-02 pinnedLaunchers default is empty (no preinstalled pins)")
+        panel_config_keys.update(entry_names3)
+    except ET.ParseError as exc:
+        check(False, "S3-02 panel schema parses as XML", str(exc))
+
+# S3-03: configuration access from the containment host.
+if s3qml:
+    check("Plasmoid.configuration.pinnedLaunchers" in s3qml,
+          "S3-03 QML accesses Plasmoid.configuration.pinnedLaunchers")
+    referenced3: set[str] = set()
+    for m in re.finditer(r"Plasmoid\.configuration\.(\w+)", s3qml):
+        # Exclude method calls on the property map (e.g. writeConfig()):
+        # a config key reference is followed by anything but "(".
+        if m.end() < len(s3qml) and s3qml[m.end()] == "(":
+            continue
+        referenced3.add(m.group(1))
+    missing3 = sorted(k for k in referenced3 if k not in panel_config_keys)
+    check(bool(referenced3) and not missing3,
+          "S3-03 every config key referenced in panel QML exists in the panel schema",
+          "; ".join(missing3))
+
+# S3-04: exactly ONE production TasksModel, owned by the containment
+# root; no internal libtaskmanager types (not QML elements in 6.8);
+# no ListView (plan § 5.2 — Repeater only).
+if s3qml:
+    decls3 = re.findall(r"^\s*TaskManager\.TasksModel\s*\{", s3qml, re.M)
+    check(len(decls3) == 1,
+          "S3-04 exactly one TaskManager.TasksModel in the panel host",
+          f"found {len(decls3)}")
+    for f in sorted((PANEL_PACKAGE / "contents" / "ui").glob("*.qml")):
+        if f == PANEL_MAIN_QML:
+            continue
+        other3 = read(f)
+        check("org.kde.taskmanager" not in other3,
+              f"S3-04 no taskmanager import outside main.qml ({f.name})")
+        check("TasksModel" not in other3,
+              f"S3-04 no model instantiation outside main.qml ({f.name})")
+    internal3 = [t for t in ("WindowTasksModel", "LauncherTasksModel",
+                             "StartupTasksModel", "WaylandTasksModel",
+                             "WaylandStartupTasksModel", "TaskFilterProxyModel",
+                             "TaskGroupingProxyModel", "ConcatenateTasksProxyModel",
+                             "FlattenTaskGroupsProxyModel")
+                 if re.search(rf"TaskManager\.{t}\b", s3qml)]
+    check(not internal3,
+          "S3-04 no internal libtaskmanager types instantiated (not QML elements in 6.8)",
+          "; ".join(internal3))
+    check(re.search(r"^\s*ListView\s*\{", s3qml, re.M) is None,
+          "S3-04 no ListView in the panel (Repeater only, plan § 5.2)")
+
+# S3-05: the production model configuration (plan § 6.2 — dock semantics).
+if s3qml:
+    check(re.search(r"sortMode:\s*TaskManager\.TasksModel\.SortManual\b", s3qml) is not None,
+          "S3-05 sortMode: SortManual (the pin order is the user order)")
+    check("separateLaunchers: true" in s3qml,
+          "S3-05 separateLaunchers: true (pinned section stays leading)")
+    check("launchInPlace: true" in s3qml,
+          "S3-05 launchInPlace: true (running pinned app keeps its slot — plan § 9.1)")
+    check("hideActivatedLaunchers: true" in s3qml,
+          "S3-05 hideActivatedLaunchers: true (launcher hidden while its app runs)")
+    check("taskReorderingEnabled: true" in s3qml,
+          "S3-05 taskReorderingEnabled: true (gate for the future reorder UI)")
+    check(re.search(r"groupMode:\s*TaskManager\.TasksModel\.GroupApplications\b", s3qml) is not None,
+          "S3-05 groupMode: GroupApplications (multi-window apps collapse)")
+    check("groupInline: false" in s3qml,
+          "S3-05 groupInline: false (tree groups, no flatten proxy)")
+    check(re.search(r"filterBy\w+:\s*true", s3qml) is None,
+          "S3-05 no filter enabled (desktop/screen/activity filters arrive config-gated in S4)")
+
+# S3-06: the two-way pinnedLaunchers ⇄ launcherList sync (plan § 8.3).
+if s3qml:
+    check(re.search(r"onLauncherListChanged\s*:", s3qml) is not None,
+          "S3-06 model→config: onLauncherListChanged handler present")
+    check(re.search(r"Plasmoid\.configuration\.pinnedLaunchers\s*=\s*launcherList",
+                    s3qml) is not None,
+          "S3-06 model→config writes the model list into the configuration")
+    check(re.search(r"launcherList\s*=\s*Plasmoid\.configuration\.pinnedLaunchers",
+                    s3qml) is not None,
+          "S3-06 config→model (startup): launcherList loaded from configuration")
+    check("target: Plasmoid.configuration" in s3qml
+          and "function onPinnedLaunchersChanged()" in s3qml,
+          "S3-06 config→model (external): Connections onPinnedLaunchersChanged")
+    check("Plasmoid.configuration.writeConfig()" in s3qml,
+          "S3-06 persistence is deterministic (writeConfig after the model→config write)")
+
+# S3-07: initialization order — the view is attached only AFTER the
+# persisted launcher list is applied (plan § 10.6, upstream pattern).
+if s3qml:
+    check("dockRepeater" in s3qml, "S3-07 the dock Repeater is named (dockRepeater)")
+    check(re.search(r"dockRepeater\.model\s*=\s*tasksModel", s3qml) is not None,
+          "S3-07 Repeater model assigned imperatively (in Component.onCompleted)")
+    check(re.search(r"model:\s*tasksModel", s3qml) is None,
+          "S3-07 Repeater model is NOT a declarative binding (churn control)")
+    load_pos3 = s3qml.find("launcherList = Plasmoid.configuration.pinnedLaunchers")
+    attach_pos3 = s3qml.find("dockRepeater.model = tasksModel")
+    check(load_pos3 != -1 and attach_pos3 != -1 and load_pos3 < attach_pos3,
+          "S3-07 launcherList is applied BEFORE the view is attached")
+
+# S3-08: no third representation of the pin list (plan § 8.6).
+if s3qml:
+    check(re.search(r"^\s*property\s+(var|list\s*<[^>]+>)\s+\w*(pin|launcher)\w*\s*:",
+                    s3qml, re.I | re.M) is None,
+          "S3-08 no parallel JS array property for pins/launchers")
+    for f in sorted((PANEL_PACKAGE / "contents" / "ui").glob("*.qml")):
+        if f != PANEL_MAIN_QML:
+            check("pinnedLaunchers" not in read(f),
+                  f"S3-08 pinnedLaunchers referenced only in the host ({f.name})")
+
+# S3-09: event-driven contract and P1 preservation. The "launchInPlace"
+# tripwire: the S3.1 correction exists ONLY in the panel package — if
+# it ever appears in package/, the P1 applet was modified by a later
+# stage without its own review (P1 stays the preserved legacy product;
+# its omission is documented in S3_IMPLEMENTATION_PLAN § 9.1).
+if s3qml:
+    check(re.search(r"^\s*Timer\s*\{", s3qml, re.M) is None,
+          "S3-09 no Timer in the panel QML (event-driven only)")
+    p1_main3 = PACKAGE / "contents" / "ui" / "main.qml"
+    if p1_main3.is_file():
+        check("launchInPlace" not in read(p1_main3),
+              "S3-09 P1 applet untouched (launchInPlace exists only in the panel package)")
+
+# S3-10: S2 geometry preservation with the model present (plan § 10.5;
+# the S2-02 section re-verifies the geometry rules against the same file).
+if s3qml:
+    check("dockRow.implicitWidth + 2 * internalMargin" in s3qml,
+          "S3-10 content-driven width chain intact "
+          "(dockRow.implicitWidth → Layout.preferredWidth)")
+    check("placeholderCount" not in s3qml,
+          "S3-10 fixed placeholder tile count removed (the Repeater is model-driven)")
+    check(re.search(r"width:\s*root\.tileEdge", s3qml) is not None
+          and re.search(r"height:\s*root\.tileEdge", s3qml) is not None,
+          "S3-10 delegate keeps the adaptive tileEdge sizing")
+
+# S3-11: the S3.1 runtime kit is safe by construction (S1-02/S2-05/S2-06
+# conventions).
+for rel in ("s3.1-verify-pinned.sh", "s3.1-seed-pinned.sh"):
+    kit_path3 = S3_DIR / rel
+    if kit_path3.is_file():
+        kit_src3 = read(kit_path3)
+        check(kit_src3.startswith("#!"), f"S3-11 {rel} has a shebang")
+        check(any(line.startswith("set -e") for line in kit_src3.splitlines()[:25]),
+              f"S3-11 {rel} uses strict mode (set -e)")
+        check("[AERODOCK-S3.1]" in kit_src3,
+              f"S3-11 {rel} tags output with [AERODOCK-S3.1]")
+seed_path3 = S3_DIR / "s3.1-seed-pinned.sh"
+if seed_path3.is_file():
+    seed_src3 = read(seed_path3)
+    check("s1-backup-config.sh" in seed_src3,
+          "S3-11 the mutating kit script backs up the config first (S2-06 convention)")
+    check("org.aerodock.panel" in seed_src3 and "REFUSED" in seed_src3,
+          "S3-11 seeding is guarded (only the verified AeroDock containment)")
+
+# S3-12: S3.1_REPORT.md carries the stage contract (S1-08/S2-08 pattern).
+s3_report_path = ROOT / "S3.1_REPORT.md"
+if s3_report_path.is_file():
+    rep3 = read(s3_report_path)
+    for marker in ("TasksModel", "pinnedLaunchers", "launcherList",
+                   "Synchronization", "Initialization order",
+                   "Static", "Runtime", "NOT TESTED", "USER CONFIRMATION"):
+        check(marker in rep3, f"S3-12 S3.1_REPORT.md contains '{marker}'")
+    check(re.search(r"S3\.1 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
+                    rep3) is not None,
+          "S3-12 S3.1_REPORT.md states one of the four verdicts")
 
 # ---------------------------------------------------------------- summary
 print()
