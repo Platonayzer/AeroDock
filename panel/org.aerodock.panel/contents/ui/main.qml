@@ -2,12 +2,16 @@
     SPDX-FileCopyrightText: 2026 AeroDock contributors
     SPDX-License-Identifier: GPL-3.0-or-later
 
-    AeroDock — Panel containment UI (stage S2: dock geometry).
-    Kit version: S2-KIT-V3 (2026-12-02, adaptive placeholder tiles).
+    AeroDock — Panel containment UI.
+    Geometry: stage S2, kit version S2-KIT-V3 (2026-12-02, adaptive
+    placeholder tiles — runtime-accepted on the target machine).
+    Model: stage S3.1 — production TasksModel configuration and
+    pinned-launcher persistence (the two riskiest assumptions were
+    validated at source level in the S3.0 spike report; see
+    S3.1_REPORT.md for the full API evidence table).
 
     The containment keeps the S0 contract (root type ContainmentItem,
-    package org.aerodock.panel, type Panel) and adds the S2 geometry
-    model:
+    package org.aerodock.panel, type Panel) and the S2 geometry model:
 
       * the native PanelView window is made compact and centered by the
         panel scripting configuration (tests/s2/s2-configure-geometry),
@@ -27,14 +31,27 @@
         Plasmoid.backgroundHints: NoBackground — the standard
         FrameSvg background then gets an empty imagePath in the shell
         Panel.qml;
-      * content is a temporary placeholder row (S2.3) that will be
-        replaced by the libtaskmanager-based view in S3. The placeholder
-        tiles are ADAPTIVE (S2-KIT-V3): their edge is derived from the
-        current panel thickness and clamped to placeholderMaxSize, so
-        they can never stick out of the capsule, whatever thickness
-        Plasma gives the window (user report 2026-12-02: with a fixed
-        48px edge the tiles overflowed a thinner panel and a wider
-        panel just covered them).
+      * stage S3.1 replaced the fixed placeholder tile count with the
+        real task data: the centered Row below is now driven by exactly
+        one TaskManager.TasksModel — the S2 sizing chain is untouched,
+        the tiles are simply model rows now. The tile VISUALS stay
+        placeholder-style until the real TaskIcon delegate of S3.2.
+
+    S3.1 model contract (S3_IMPLEMENTATION_PLAN § 6.2, § 8, § 10.6):
+
+      * exactly ONE TasksModel per panel instance, owned by the
+        containment root — the single source of truth for pinned
+        launchers and running windows; no proxy models of our own, no
+        per-delegate models, no custom window tracking, no C++;
+      * pinned launchers persist through KConfig XT
+        (Plasmoid.configuration.pinnedLaunchers, group [Pinned],
+        contents/config/main.xml) and are kept in two-way sync with
+        TasksModel.launcherList by exactly two handlers below; there is
+        no third representation of the list anywhere;
+      * the Repeater is attached to the model only AFTER the persisted
+        launcher list is applied (upstream churn-control order);
+      * everything is event-driven: model signals only — no timers, no
+        polling, no extra processes, no repeated serialization.
 
     Sizing model (horizontal panel, the S2 target):
         tileEdge             = clamp(thickness - 2*internalMargin, 8, 48)
@@ -61,8 +78,101 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 
+// S3.1: versionless, namespaced — the exact import used by the shipped
+// Plasma 6.8 task manager applet (plasma-desktop
+// applets/taskmanager/qml/main.qml:20).
+import org.kde.taskmanager as TaskManager
+
 ContainmentItem {
     id: root
+
+    // ---- The single TasksModel (S3.1) ---------------------------------------
+    // Exactly ONE TasksModel for this panel instance, owned by the
+    // containment root (S3_IMPLEMENTATION_PLAN § 6.1–§ 6.2). Internally it
+    // already assembles the whole model chain (a lazily created
+    // LauncherTasksModel, a Concatenate/Filter/Grouping proxy chain and the
+    // process-wide statics), so AeroDock adds no model of its own.
+    //
+    // Every property below is verified against plasma-workspace 6.8
+    // tasksmodel.h (plan § 7.1) and follows the dock semantics of plan
+    // § 6.2 / § 9.1 — the same combination the upstream icons-only task
+    // manager uses (plasma-desktop applets/taskmanager/qml/main.qml:173-186).
+    TaskManager.TasksModel {
+        id: tasksModel
+
+        // Dock semantics.
+        sortMode: TaskManager.TasksModel.SortManual   // the pin order IS the user order
+        separateLaunchers: true                       // pinned section stays leading and intact
+        launchInPlace: true                           // a running pinned app keeps its pinned slot
+                                                       // (the P1 omission, corrected — plan § 9.1)
+        hideActivatedLaunchers: true                  // launcher row hidden while its app runs
+        taskReorderingEnabled: true                   // information for the future reorder UI (§ 8.4)
+
+        // Grouping: multi-window apps collapse into one row (plan § 9.2).
+        groupMode: TaskManager.TasksModel.GroupApplications
+        groupInline: false                            // tree groups, no flatten proxy in the chain
+
+        // No filtering in S3: the dock shows pinned + all running apps;
+        // desktop/screen/activity filters arrive config-gated in S4.
+        filterByScreen: false
+        filterByCurrentVirtualDesktop: false
+        filterByActivity: false
+
+        // Model → config: the ONLY writer of the persisted pin list
+        // (plan § 8.3 / § 8.6; the upstream task manager pattern,
+        // applets/taskmanager/qml/main.qml:190-192). The equal-value guard
+        // keeps the write event-proportional: the two identical-list cases
+        // (startup load-back, in-process config edits) write nothing.
+        // writeConfig() additionally forces the value to disk immediately —
+        // the same persistence pattern the stock Panel containment uses
+        // after writing its own config (containments/panel/
+        // LayoutManager.js:91-92) — so persistence is deterministic and
+        // crash-safe, not dependent on the shell's periodic flush.
+        // launcherListChanged itself fires only on actual list changes
+        // (guard: launchertasksmodel.cpp:474-513), so there is no repeated
+        // serialization.
+        onLauncherListChanged: {
+            if (JSON.stringify(Plasmoid.configuration.pinnedLaunchers)
+                !== JSON.stringify(launcherList)) {
+                Plasmoid.configuration.pinnedLaunchers = launcherList;
+                Plasmoid.configuration.writeConfig();
+            }
+        }
+
+        // Startup choreography (plan § 10.6; the upstream applet's exact
+        // order, applets/taskmanager/qml/main.qml:231-238):
+        //   1. apply the persisted pin list (config → model),
+        //   2. only then attach the view — the Repeater's model is
+        //      assigned HERE, never as a declarative binding, so no
+        //      delegate can be created before the model holds its initial
+        //      configuration (and no build-destroy-build churn happens on
+        //      every panel start).
+        // Object lifecycle note: all sibling objects of this document are
+        // fully constructed before any Component.onCompleted handler
+        // runs, so the forward reference to dockRepeater below is safe —
+        // the upstream applet does the same.
+        Component.onCompleted: {
+            launcherList = Plasmoid.configuration.pinnedLaunchers;
+            dockRepeater.model = tasksModel;
+        }
+    }
+
+    // ---- Config → model: external changes (S3.1) ----------------------------
+    // In-process configuration changes (a future settings page, scripted
+    // config writes picked up on restart) propagate into the model — the
+    // upstream pattern (applets/taskmanager/qml/main.qml:357-369).
+    // Loop-free by construction: writing the model list back to config
+    // fires onPinnedLaunchersChanged, and LauncherTasksModel::
+    // setLauncherList() ignores equal values
+    // (launchertasksmodel.cpp:474), so the re-assignment is a no-op —
+    // the documented upstream reasoning for this exact loop.
+    Connections {
+        target: Plasmoid.configuration
+
+        function onPinnedLaunchersChanged(): void {
+            tasksModel.launcherList = Plasmoid.configuration.pinnedLaunchers;
+        }
+    }
 
     // ---- System panel background OFF (S2.4) ------------------------------
     // NoBackground makes the shell Panel.qml use an empty imagePath for
@@ -82,8 +192,7 @@ ContainmentItem {
     // arrives with the S4 design pass.
     readonly property int internalMargin: Math.round(Kirigami.Units.smallSpacing) + 4 // padding inside the dock background
     readonly property int placeholderMaxSize: 48         // S2.3 tile edge upper bound (target size)
-    readonly property int placeholderSpacing: Math.round(Kirigami.Units.smallSpacing) // S2.3 test tile gap
-    readonly property int placeholderCount: 5            // S2.3 test tile count (edit to verify dynamic width)
+    readonly property int placeholderSpacing: Math.round(Kirigami.Units.smallSpacing) // S2.3 tile gap
     readonly property color dockBackgroundColor: "#1b1d24" // neutral dark gray
     readonly property int dockBackgroundOpacity: 78       // percent
     readonly property int dockCornerRadius: 16             // px
@@ -149,19 +258,21 @@ ContainmentItem {
         border.color: Qt.rgba(1, 1, 1, 0.12)
     }
 
-    // ---- Temporary test content (S2.3) ---------------------------------------
-    // A neutral placeholder row standing in for the future task icons.
-    // Deliberately dumb: rounded tiles, no TaskManager, no launchers, no
-    // window tracking. Replace this Row (and only this Row) with the
-    // libtaskmanager view in S3.
+    // ---- Dock content (S2.3 row, S3.1 model) ---------------------------------
+    // Real rows, placeholder visuals (S3.1): the centered Row is driven by
+    // the single TasksModel through the Repeater below — one tile per
+    // top-level model row (pinned launcher, running app or group parent;
+    // the launcher of a running pinned app is hidden and the app's window
+    // or group occupies its pinned slot instead — launchInPlace). The S2
+    // geometry chain is untouched: this stays a plain centered Row (NOT a
+    // stretchy layout — S2 D3 lesson), the tiles keep the adaptive tileEdge,
+    // and the panel length still follows dockRow.implicitWidth.
     //
-    // RUNTIME FIX (S2-KIT-V3, 2026-12-02): this is a plain centered Row,
-    // NOT an anchors.fill RowLayout. Qt Layouts distribute extra width
-    // evenly across cells, which scattered the fixed 48px tiles across
-    // a too-wide window (measured tile-center step 267px on the first
-    // acceptance screenshot); the centered Row never stretches its
-    // children — whatever width the window has, the tiles stay packed
-    // in the middle at their adaptive size.
+    // The delegate stays the S2 placeholder tile on purpose: the real
+    // TaskIcon delegate (icons, indicators, tooltips, input) is S3.2.
+    // With zero pins and zero windows the row is empty and the window
+    // collapses to its minimal capsule; the empty-state hint is planned
+    // with the S3.2 delegate (plan § 10.5).
     Row {
         id: dockRow
 
@@ -169,7 +280,10 @@ ContainmentItem {
         spacing: root.placeholderSpacing
 
         Repeater {
-            model: root.placeholderCount
+            id: dockRepeater
+
+            // model attached imperatively in tasksModel.Component.onCompleted
+            // (AFTER the persisted launcher list is applied — see there).
 
             delegate: Rectangle {
                 id: placeholderTile

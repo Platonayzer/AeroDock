@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    SPDX-FileCopyrightText: 2026 AeroDock contributors
+    SPDX-License-Identifier: GPL-3.0-or-later
+
+    AeroDock — KConfig XT schema of the panel containment
+    (contents/config/main.xml, stage S3.1).
+
+    Stage S3.1 adds exactly one persistent entry: the pinned-launcher
+    list. Access from QML via Plasmoid.configuration.pinnedLaunchers; on
+    disk it lives in the containment's own group of
+    plasma-org.kde.plasma.desktop-appletsrc, i.e.
+    [Containments][N][Pinned].
+
+    The list is the serialized form of TasksModel.launcherList and is
+    kept in two-way sync by the containment host
+    (panel/org.aerodock.panel/contents/ui/main.qml). The two lists are
+    two representations of the same truth and must not be edited apart
+    from each other; ordering lives inside the list itself.
+
+    Schema format conventions verified against the two shipped Plasma
+    6.8 references: the stock Panel containment
+    (plasma-desktop containments/panel/main.xml — proof that a QML
+    ContainmentItem Panel package persists its own KConfig XT config)
+    and the upstream task manager applet
+    (plasma-desktop applets/taskmanager/main.xml — the same
+    StringList-of-launcher-URLs pattern, upstream key "launchers";
+    AeroDock deliberately keeps its own key name "pinnedLaunchers",
+    inherited from the preserved P1 applet schema).
+-->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+      http://www.kde.org/standards/kcfg/1.0/kcfg.xsd" >
+  <kcfgfile name=""/>
+
+  <group name="Pinned">
+    <entry name="pinnedLaunchers" type="StringList">
+      <label>Pinned launcher applications (serialized launcher URLs owned by TasksModel.launcherList; the two lists are kept in two-way sync by main.qml and must not be edited apart from each other).</label>
+      <default></default>
+    </entry>
+  </group>
+
+</kcfg>
