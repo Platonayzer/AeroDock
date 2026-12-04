@@ -4,11 +4,20 @@
 
     AeroDock — Panel containment UI.
     Geometry: stage S2, kit version S2-KIT-V3 (2026-12-02, adaptive
-    placeholder tiles — runtime-accepted on the target machine).
+    tiles — runtime-accepted on the target machine; the clamp itself is
+    unchanged since S3.2 put real application icons into the tiles).
     Model: stage S3.1 — production TasksModel configuration and
     pinned-launcher persistence (the two riskiest assumptions were
     validated at source level in the S3.0 spike report; see
     S3.1_REPORT.md for the full API evidence table).
+    Visuals: stage S3.2 — the placeholder tile VISUALS are replaced by
+    the real delegate, contents/ui/TaskIcon.qml: themed application
+    icons from the model's `decoration` role plus restrained state
+    indicators (running dot, active highlight, minimized dimming,
+    attention bar, group badge, lazy startup spinner). TaskIcon is a
+    pure leaf: the delegate below extracts the model roles and passes
+    plain properties in; interaction (clicks, menus, tooltips, drag)
+    is S3.3+ and deliberately absent.
 
     The containment keeps the S0 contract (root type ContainmentItem,
     package org.aerodock.panel, type Panel) and the S2 geometry model:
@@ -34,8 +43,10 @@
       * stage S3.1 replaced the fixed placeholder tile count with the
         real task data: the centered Row below is now driven by exactly
         one TaskManager.TasksModel — the S2 sizing chain is untouched,
-        the tiles are simply model rows now. The tile VISUALS stay
-        placeholder-style until the real TaskIcon delegate of S3.2.
+        the tiles are simply model rows now. Stage S3.2 then replaced
+        the placeholder tile VISUALS with the real TaskIcon delegate:
+        still one tile per model row, now rendering the row's themed
+        application icon and state indicators (see TaskIcon.qml).
 
     S3.1 model contract (S3_IMPLEMENTATION_PLAN § 6.2, § 8, § 10.6):
 
@@ -191,8 +202,8 @@ ContainmentItem {
     // A small, explicit set of constants; user-facing configuration
     // arrives with the S4 design pass.
     readonly property int internalMargin: Math.round(Kirigami.Units.smallSpacing) + 4 // padding inside the dock background
-    readonly property int placeholderMaxSize: 48         // S2.3 tile edge upper bound (target size)
-    readonly property int placeholderSpacing: Math.round(Kirigami.Units.smallSpacing) // S2.3 tile gap
+    readonly property int iconSize: 48                    // tile edge upper bound (target icon size; renamed from the S2 placeholder cap in S3.2 per plan § 14/S3.2 — same 48px clamp, S4 makes it config-driven)
+    readonly property int placeholderSpacing: Math.round(Kirigami.Units.smallSpacing) // S2.3 tile gap (name kept from S2)
     readonly property color dockBackgroundColor: "#1b1d24" // neutral dark gray
     readonly property int dockBackgroundOpacity: 78       // percent
     readonly property int dockCornerRadius: 16             // px
@@ -201,14 +212,14 @@ ContainmentItem {
     // The tile size follows the panel THICKNESS axis instead of being a
     // fixed 48px: whatever thickness Plasma gives the window right now,
     // the tiles fit inside the capsule with internalMargin on both
-    // sides, growing toward placeholderMaxSize when the user makes the
+    // sides, growing toward iconSize when the user makes the
     // panel thicker (e.g. via the S2 kit height=64) and shrinking when
     // it is thinner. Math.max floors the value so a zero-height window
     // during startup cannot produce a negative edge.
     readonly property real tileEdge: {
         var available = (verticalPanel ? root.width : root.height)
                         - 2 * internalMargin;
-        return Math.max(8, Math.min(placeholderMaxSize, available));
+        return Math.max(8, Math.min(iconSize, available));
     }
 
     // ---- Sizing (S2.2) ------------------------------------------------------
@@ -258,21 +269,17 @@ ContainmentItem {
         border.color: Qt.rgba(1, 1, 1, 0.12)
     }
 
-    // ---- Dock content (S2.3 row, S3.1 model) ---------------------------------
-    // Real rows, placeholder visuals (S3.1): the centered Row is driven by
-    // the single TasksModel through the Repeater below — one tile per
+    // ---- Dock content (S2.3 row, S3.1 model, S3.2 delegate) -----------------
+    // Real rows, real icons (S3.2): the centered Row is driven by the
+    // single TasksModel through the Repeater below — one TaskIcon tile per
     // top-level model row (pinned launcher, running app or group parent;
     // the launcher of a running pinned app is hidden and the app's window
     // or group occupies its pinned slot instead — launchInPlace). The S2
     // geometry chain is untouched: this stays a plain centered Row (NOT a
     // stretchy layout — S2 D3 lesson), the tiles keep the adaptive tileEdge,
-    // and the panel length still follows dockRow.implicitWidth.
-    //
-    // The delegate stays the S2 placeholder tile on purpose: the real
-    // TaskIcon delegate (icons, indicators, tooltips, input) is S3.2.
-    // With zero pins and zero windows the row is empty and the window
-    // collapses to its minimal capsule; the empty-state hint is planned
-    // with the S3.2 delegate (plan § 10.5).
+    // and the panel length still follows dockRow.implicitWidth — with real
+    // icons, opening and closing windows now exercises exactly the S2
+    // dynamic-width path (plan § 10.5 rule 4).
     Row {
         id: dockRow
 
@@ -285,25 +292,47 @@ ContainmentItem {
             // model attached imperatively in tasksModel.Component.onCompleted
             // (AFTER the persisted launcher list is applied — see there).
 
-            delegate: Rectangle {
-                id: placeholderTile
-
-                required property int index
+            // ---- S3.2: the real delegate ------------------------------------
+            // Model-role extraction happens HERE, at the delegate site: the
+            // row's verified roles are read once and passed into TaskIcon as
+            // plain properties — the component itself stays free of model
+            // and Repeater internals (plan § 10.3). The S2 sizing is
+            // untouched: the delegate keeps the adaptive tileEdge, so the
+            // row implicit width — and with it the panel length — follows
+            // the real task count.
+            delegate: TaskIcon {
+                required property var model
 
                 width: root.tileEdge
                 height: root.tileEdge
 
-                radius: Math.min(width, height) / 4
-                color: Qt.rgba(1, 1, 1, 0.06 + 0.05 * (index % 3))
+                iconSource: model.decoration
+                appName: model.AppName || model.display
 
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: Math.round(parent.width * 0.5)
-                    height: width
-                    radius: width / 2
-                    color: Qt.rgba(1, 1, 1, 0.25)
-                }
+                isLauncher: model.IsLauncher
+                isWindow: model.IsWindow
+                isStartup: model.IsStartup
+                isActive: model.IsActive
+                isMinimized: model.IsMinimized
+                isDemandingAttention: model.IsDemandingAttention
+                isGroupParent: model.IsGroupParent
+                childCount: model.ChildCount
             }
+        }
+
+        // ---- Empty-state hint (plan § 10.5, TD-008) --------------------------
+        // With zero pins and zero windows the Repeater contributes nothing
+        // and the row — and with it the window — would collapse to a
+        // near-invisible capsule that is hard to find and grab (edit mode).
+        // The plain-text hint keeps a small, discoverable capsule until the
+        // first task appears; invisible children take no space in a Row, so
+        // the hint never widens a populated dock.
+        Text {
+            visible: tasksModel.count === 0
+            text: i18n("AeroDock is empty — launch an app to see it here")
+            color: Kirigami.Theme.textColor
+            opacity: 0.65
+            font: Kirigami.Theme.smallFont
         }
     }
 }

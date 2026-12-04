@@ -463,7 +463,16 @@ check("-e \"$dst\"" in backup_src and "cp -a" in backup_src,
 remove_sh = read(S1_DIR / "s1-remove-test-panel.sh")
 check("kreadconfig6" in remove_sh and "--group Containments" in remove_sh,
       "S1-04 removal verifies the containment plugin via kreadconfig6")
-check('!="org.aerodock.panel" ]' in remove_sh and "REFUSED" in remove_sh,
+# S3.2 amendment (2026-12-05): the S3.2 baseline full-tree run found this
+# check red on main (and on the S3.1 branch tip — identical files): the
+# shipped guard has read `!= "org.aerodock.panel"` (with a space) since
+# the S2-era commits, while the literal below expected
+# `!="org.aerodock.panel" ]` (no space) and therefore never matched it.
+# The script and its guard are correct and stay unchanged; only the
+# expected literal is widened to the spacing-agnostic regex. The check's
+# intent is unchanged: guard present + REFUSED refusal path.
+check(re.search(r'!=\s*"org\.aerodock\.panel"', remove_sh) is not None
+      and "REFUSED" in remove_sh,
       "S1-04 removal refuses non-AeroDock containments")
 remove_js = read(S1_JS_DIR / "s1-remove-test-panel.js")
 check("panelById" in remove_js and ".remove()" in remove_js,
@@ -602,10 +611,17 @@ if S2_PANEL_QML.is_file():
           "S2-02 panel QML carries the kit-version banner S2-KIT-V3")
     check("tileEdge" in s2qml,
           "S2-02 adaptive tile edge property present (tileEdge)")
-    check(re.search(r"placeholderMaxSize", s2qml) is not None,
-          "S2-02 tile edge clamped by placeholderMaxSize (48px cap)")
-    check(re.search(r"Math\.\s*min\(\s*placeholderMaxSize", s2qml) is not None,
-          "S2-02 tileEdge = min(placeholderMaxSize, available) — follows the panel thickness")
+    # S3.2 amendment (2026-12-05): the S2-KIT-V3 clamp constant was renamed
+    # placeholderMaxSize -> iconSize by the S3.2 delegate swap (the tiles
+    # carry real application icons now; the rename is prescribed by plan
+    # § 14/S3.2 and § 10.5 rule 3, which keep the adaptive clamp and the
+    # 48px cap — S4 will make it config-driven). The clamp semantics are
+    # unchanged; only the constant's name reflects the real content.
+    check(re.search(r"\biconSize\b", s2qml) is not None,
+          "S2-02 tile edge clamped by iconSize "
+          "(48px cap; S3.2 rename of the S2 placeholder constant)")
+    check(re.search(r"Math\.\s*min\(\s*iconSize", s2qml) is not None,
+          "S2-02 tileEdge = min(iconSize, available) — follows the panel thickness")
     check(re.search(r"property real tileEdge", s2qml) is not None,
           "S2-02 tileEdge is a computed property (re-evaluates on resize)")
     # The content row must NOT be an anchors.fill RowLayout: Qt Layouts
@@ -921,6 +937,184 @@ if s3_report_path.is_file():
     check(re.search(r"S3\.1 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
                     rep3) is not None,
           "S3-12 S3.1_REPORT.md states one of the four verdicts")
+
+# ---------------------------------------------------------------- S3.2 (task icons & state indicators)
+# Structural contract of stage S3.2: the placeholder tiles are replaced
+# by the real TaskIcon delegate fed by the single TasksModel's verified
+# roles (S3_IMPLEMENTATION_PLAN § 10.3, § 10.5, § 14/S3.2): themed icons
+# from the `decoration` role, restrained indicators for the states the
+# model actually exposes, lazy startup feedback, an empty-state hint,
+# and the S2 geometry chain plus the whole S3.1 model/persistence
+# contract kept intact (the S3-01…S3-12 section re-runs against the
+# same file). No interaction handlers (S3.3+), no second model, no
+# parallel application list, no timers, no polling.
+PANEL_UI_DIR = PANEL_PACKAGE / "contents" / "ui"
+taskicon_path = PANEL_UI_DIR / "TaskIcon.qml"
+taskicon = read(taskicon_path) if taskicon_path.is_file() else ""
+
+S32_REQUIRED = [
+    "panel/org.aerodock.panel/contents/ui/TaskIcon.qml",
+    "tests/s3.2/README.md",
+    "S3.2_REPORT.md",
+]
+
+for rel in S32_REQUIRED:
+    check((ROOT / rel).is_file(), f"S3.2-01 required file: {rel}")
+
+# S3.2-02: TaskIcon is a pure leaf component (plan § 10.3): SPDX header,
+# plain Item root, verified imports only, balanced braces, no Plasmoid
+# access (TD-010 boundary), no timers, and no model of its own — the
+# model-role extraction stays in the host's delegate.
+if taskicon:
+    check("SPDX-License-Identifier" in taskicon,
+          "S3.2-02 TaskIcon.qml has SPDX header")
+    check(re.search(r"^Item\s*\{", taskicon, re.M) is not None,
+          "S3.2-02 TaskIcon root is a plain Item (leaf component)")
+    versioned32 = re.findall(r"^import org\.kde\.[\w.]+\s+\d+\.\d+",
+                             taskicon, re.M)
+    check(not versioned32, "S3.2-02 TaskIcon has no versioned org.kde.* imports",
+          "; ".join(versioned32))
+    check(taskicon.count("{") == taskicon.count("}"),
+          "S3.2-02 TaskIcon.qml braces balanced",
+          f"{taskicon.count('{')} vs {taskicon.count('}')}")
+    check(re.search(r"\bPlasmoid\.\w+", taskicon) is None,
+          "S3.2-02 TaskIcon has no Plasmoid access (TD-010 leaf boundary)")
+    check(re.search(r"^\s*Timer\s*\{", taskicon, re.M) is None,
+          "S3.2-02 TaskIcon has no Timer (event-driven only)")
+    check("org.kde.taskmanager" not in taskicon
+          and "TasksModel" not in taskicon,
+          "S3.2-02 TaskIcon instantiates no model "
+          "(extraction stays in the host delegate)")
+
+# S3.2-03: icons come from the verified `decoration` role and are
+# rendered by Kirigami.Icon (upstream Task.qml:571-580 — Kirigami.Icon
+# consumes the resolved QIcon directly).
+if taskicon and s3qml:
+    check("Kirigami.Icon {" in taskicon,
+          "S3.2-03 TaskIcon renders via Kirigami.Icon")
+    check(re.search(r"source:\s*icon\.iconSource", taskicon) is not None,
+          "S3.2-03 TaskIcon binds the icon source to its iconSource input")
+    check(re.search(r"iconSource:\s*model\.decoration", s3qml) is not None,
+          "S3.2-03 the host delegate feeds model.decoration into TaskIcon "
+          "(no .desktop parsing, no theme lookups)")
+
+# S3.2-04: indicators are bound to the verified Is*/ChildCount roles
+# (enum keys == QML role names, abstracttasksmodel.cpp:20-31).
+if s3qml:
+    for role in ("model.IsLauncher", "model.IsWindow", "model.IsStartup",
+                 "model.IsActive", "model.IsMinimized",
+                 "model.IsDemandingAttention", "model.IsGroupParent",
+                 "model.ChildCount", "model.AppName"):
+        check(role in s3qml,
+              f"S3.2-04 delegate extracts the verified role {role}")
+
+if taskicon:
+    check(re.search(r"visible:\s*icon\.isWindow\s*&&\s*!icon\.isLauncher",
+                    taskicon) is not None,
+          "S3.2-04 running dot on window/group rows only "
+          "(isWindow && !isLauncher — plan § 10.3; group rows report "
+          "isWindow via the first child)")
+    check("Kirigami.Theme.highlightColor" in taskicon,
+          "S3.2-04 active highlight uses the theme highlight color")
+    check(re.search(r"opacity:\s*icon\.isMinimized\s*\?\s*0\.55\s*:\s*1\.0",
+                    taskicon) is not None,
+          "S3.2-04 minimized = restrained icon dimming (55 %)")
+    check("Kirigami.Theme.neutralTextColor" in taskicon,
+          "S3.2-04 attention indicator uses the theme attention color")
+    check(re.search(r"visible:\s*icon\.isGroupParent", taskicon) is not None,
+          "S3.2-04 group badge on group parents only")
+    check(re.search(r"text:\s*icon\.childCount", taskicon) is not None,
+          "S3.2-04 group badge shows the child count")
+
+# S3.2-05: startup feedback is lazy — the busy animation object exists
+# only in startup rows (plan § 10.3; upstream Task.qml:604-610; P1
+# DockIcon pattern, proven on target).
+if taskicon:
+    check(re.search(r"Loader\s*\{", taskicon) is not None,
+          "S3.2-05 TaskIcon uses a Loader for the startup state")
+    check(re.search(r"active:\s*icon\.isStartup", taskicon) is not None,
+          "S3.2-05 the startup Loader is active only while isStartup")
+
+# S3.2-06: no out-of-scope interaction (S3.3+) — the tiles are purely
+# visual in this stage; no handler may imply unimplemented features
+# (launching, activation, menus, pin UI, reordering, DnD, previews).
+for f in sorted(PANEL_UI_DIR.glob("*.qml")):
+    src32 = read(f)
+    check(re.search(r"(TapHandler|HoverHandler|WheelHandler|MouseArea|MouseHandler)",
+                    src32) is None,
+          f"S3.2-06 no interaction handlers in {f.name} (S3.3)")
+    check(re.search(r"onClicked|onPressed|onTapped|onWheel", src32) is None,
+          f"S3.2-06 no click/press/wheel handlers in {f.name} (S3.3)")
+    for token in ("requestActivate", "requestNewInstance",
+                  "requestAddLauncher", "requestRemoveLauncher",
+                  "makeModelIndex", "ContextMenu", "ToolTipArea"):
+        check(token not in src32,
+              f"S3.2-06 no '{token}' in {f.name} (later stage)")
+
+# S3.2-07: the empty-state hint (plan § 10.5, TD-008) — visible only
+# while the model is empty, so an empty dock stays discoverable and
+# grab-able without widening a populated dock (invisible rows take no
+# space in a Row).
+if s3qml:
+    check(re.search(r"visible:\s*tasksModel\.count\s*===\s*0", s3qml) is not None,
+          "S3.2-07 empty-state hint visible only while count === 0")
+    check("AeroDock is empty" in s3qml,
+          "S3.2-07 the empty-state hint carries an explanatory text")
+
+# S3.2-08: dynamic geometry with real icons — the S2 chain, untouched:
+# a TaskIcon delegate sized by the adaptive tileEdge inside the plain
+# centered Row; the placeholder delegate is gone; preferred length
+# still follows dockRow.implicitWidth (S2-02/S3-10 re-run on the same
+# file pin the rest of the chain).
+if s3qml:
+    check(re.search(r"delegate:\s*TaskIcon\s*\{", s3qml) is not None,
+          "S3.2-08 the Repeater delegate is TaskIcon (real icons)")
+    check("placeholderTile" not in s3qml,
+          "S3.2-08 the S2 placeholder tile delegate is gone")
+    check("placeholderMaxSize" not in s3qml,
+          "S3.2-08 the tile cap constant was renamed to iconSize "
+          "(plan § 14/S3.2) — no stale name left")
+    check(re.search(r"width:\s*root\.tileEdge", s3qml) is not None
+          and re.search(r"height:\s*root\.tileEdge", s3qml) is not None,
+          "S3.2-08 the TaskIcon delegate keeps the adaptive tileEdge sizing")
+    check(re.search(r"^\s*ListView\s*\{", s3qml, re.M) is None,
+          "S3.2-08 no ListView (plain Row + Repeater, plan § 5.1)")
+    check(re.search(r"^\s*Row\s*\{", s3qml, re.M) is not None,
+          "S3.2-08 the centered plain Row is preserved (S2 D3)")
+
+# S3.2-09: no parallel application/icon list — the model stays the only
+# source of task data (S3-08 pins the same rule for the pin list).
+for src32 in (s3qml, taskicon):
+    if src32:
+        check(re.search(r"^\s*property\s+(var|list\s*<[^>]+>)\s+"
+                        r"(apps|applications|icons|tasks|windows|launchers)\s*:",
+                        src32, re.I | re.M) is None,
+              "S3.2-09 no parallel JS array of applications/icons")
+
+# S3.2-10: the runtime kit README carries the manual matrix (the
+# S1/S2/S3.1 kit convention: statuses, safety, exact commands,
+# rollback, rows mapped 1:1 to the stage brief's runtime checks).
+s32_readme_path = ROOT / "tests" / "s3.2" / "README.md"
+if s32_readme_path.is_file():
+    r32 = read(s32_readme_path)
+    for marker in ("R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8",
+                   "R9", "R10", "R11", "R12", "NOT TESTED",
+                   "USER CONFIRMATION", "kpackagetool6"):
+        check(marker in r32, f"S3.2-10 tests/s3.2/README.md contains '{marker}'")
+
+# S3.2-11: S3.2_REPORT.md carries the stage contract (the S1-08/S2-08/
+# S3-12 pattern) and one of the four verdicts.
+s32_report_path = ROOT / "S3.2_REPORT.md"
+if s32_report_path.is_file():
+    rep32 = read(s32_report_path)
+    for marker in ("A. Summary", "B. Architecture", "C. Visual states",
+                   "D. Geometry", "E. Files changed", "F. Tests",
+                   "G. Performance", "H. Known limitations",
+                   "I. Git status", "NOT TESTED", "USER CONFIRMATION"):
+        check(marker in rep32, f"S3.2-11 S3.2_REPORT.md contains '{marker}'")
+    check(re.search(r"S3\.2 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
+                    rep32) is not None,
+          "S3.2-11 S3.2_REPORT.md states one of the four verdicts")
 
 # ---------------------------------------------------------------- summary
 print()
