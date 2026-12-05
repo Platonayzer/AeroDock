@@ -29,15 +29,22 @@
     request a new application instance. TaskIcon.qml itself stays the
     pure visual leaf of S3.2 (byte-untouched).
     Context menu: stage S3.4 — a third, right-button TapHandler on
-    the delegate opens the S3.4 context menu (pin / unpin / reorder
-    the pinned launchers): the menu is created lazily per click from
+    the delegate opens the context menu (pin / unpin / reorder the
+    pinned launchers): the menu is created lazily per click from
     the taskMenuComponent below, destroys itself when it closes, and
     identifies applications only through their launcher URLs plus
     the model's own native launcher methods (requestAddLauncher,
     requestRemoveLauncher, launcherPosition, move, syncLaunchers —
-    contents/ui/TaskContextMenu.qml, the S3.4 contract). The wheel,
-    drag-and-drop, tooltips and the S3.5 group/window-list menus
-    remain later stages.
+    contents/ui/TaskContextMenu.qml, the S3.4 contract). Stage S3.5
+    extends the same menu with window management: a running window
+    gets Activate Window / Close Window, a grouped application gets
+    its individual windows listed (activate / close each) plus
+    Close All Windows behind a confirmation submenu — all through
+    the dispatcher's S3.5 window helpers (TaskTools.js: the open-time
+    window snapshot and the action-time window resolution by the
+    transient window id; the menu itself never resolves an index).
+    The wheel, drag-and-drop, tooltips and the S4 group popups remain
+    later stages.
 
     The containment keeps the S0 contract (root type ContainmentItem,
     package org.aerodock.panel, type Panel) and the S2 geometry model:
@@ -69,10 +76,13 @@
         application icon and state indicators (see TaskIcon.qml).
         Stage S3.3 then made those tiles interactive (launching,
         window activation, new-instance gestures — the TapHandlers in
-        the delegate), and stage S3.4 gave them a right-click context
+        the delegate), stage S3.4 gave them a right-click context
         menu for pinning, unpinning and reordering the pinned
-        launchers (the taskMenuComponent + openTaskContextMenu()
-        below, with the menu itself in TaskContextMenu.qml).
+        launchers, and stage S3.5 extended that menu with the window
+        actions: per-window activate / close, the grouped-window list
+        and Close All Windows (the taskMenuComponent +
+        openTaskContextMenu() below, with the menu itself in
+        TaskContextMenu.qml and the window logic in TaskTools.js).
 
     S3.1 model contract (S3_IMPLEMENTATION_PLAN § 6.2, § 8, § 10.6):
 
@@ -395,16 +405,18 @@ ContainmentItem {
                 // A third, button-separated handler: a right click can
                 // never reach the S3.3 left/middle handlers and vice
                 // versa (TapHandlers accept only their own buttons). It
-                // forwards the delegate's live model data to the host's
-                // openTaskContextMenu(), which creates the menu lazily
-                // from the taskMenuComponent. Startup rows (the transient
-                // spinner tile of an application that is already
-                // launching) open no menu — the S3.3 startup no-op
-                // convention extended to the right button.
+                // forwards the delegate's CURRENT row and its live
+                // model data to the host's openTaskContextMenu(), which
+                // creates the menu lazily from the taskMenuComponent.
+                // Startup rows (the transient spinner tile of an
+                // application that is already launching) open no menu —
+                // the S3.3 startup no-op convention extended to the
+                // right button.
                 TapHandler {
                     acceptedButtons: Qt.RightButton
                     onTapped: (eventPoint, button) => {
                         root.openTaskContextMenu(taskDelegate,
+                                                 taskDelegate.index,
                                                  taskDelegate.model);
                     }
                 }
@@ -442,18 +454,24 @@ ContainmentItem {
         }
     }
 
-    // Opens the S3.4 context menu of one dock item. The delegate passes
-    // ITSELF (the menu's visualParent) and its LIVE model data; the menu
-    // receives the item's launcher URLs as plain identity values and
-    // decides everything else through the model's native methods — no row
-    // or model index is ever stored anywhere (the S3.3 click-time rule;
-    // TaskContextMenu.qml re-resolves rows at action time).
+    // Opens the context menu of one dock item (S3.4 launcher
+    // management, S3.5 window actions). The delegate passes ITSELF
+    // (the menu's visualParent), its CURRENT row and its LIVE model
+    // data; the menu receives the item's launcher URLs as plain
+    // identity values and — since S3.5 — the application's window
+    // snapshot (TaskTools.contextWindowList: the plain per-window
+    // records of the right-clicked application, captured at open
+    // time; never a row or model index), and decides everything else
+    // through the model's native methods — no row or model index is
+    // ever stored anywhere (the S3.3 click-time rule;
+    // TaskContextMenu.qml re-resolves windows by their transient ids
+    // at action time, through the dispatcher's helpers).
     //
     // Startup rows open no menu (see the delegate's right TapHandler), and
     // rows without a launcher URL (windows the model could not map to any
     // application) have nothing to pin, unpin or reorder — no menu either,
     // instead of an empty popup.
-    function openTaskContextMenu(delegateItem, model): void {
+    function openTaskContextMenu(delegateItem, row, model): void {
         if (model.IsStartup) {
             return;
         }
@@ -469,6 +487,11 @@ ContainmentItem {
             "launcherUrl": model.LauncherUrl,
             "launcherUrlWithoutIcon": urlWithoutIcon,
             "edgeLocation": Plasmoid.location,
+            // S3.5: the plain window snapshot of this application (the
+            // dispatcher enumerates the group's children — or the single
+            // window itself — at open time and returns plain records:
+            // transient window id, title, state flags; never indexes).
+            "windowSnapshot": TaskTools.contextWindowList(row, model, tasksModel),
         }).openRelative();
     }
 }

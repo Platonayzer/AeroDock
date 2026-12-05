@@ -1295,17 +1295,27 @@ for f in sorted(PANEL_UI_DIR.glob("*.qml")) + [tasktools_path]:
           f"S3.3-04 no cached index property in {f.name} "
           "(live delegate data only)")
 
-# S3.3-05: only the three verified native request methods drive the
-# model (tasksmodel.h:765/773/819 — all Q_INVOKABLE, all used by the
+# S3.3-05: only verified native request methods drive the model
+# (tasksmodel.h:765/773/819 — all Q_INVOKABLE, all used by the
 # upstream TaskTools.js), and the group roles are read through the
 # data() invocable with the taskmanager role enums (exactly how the
 # upstream dispatcher reads child state).
+#
+# S3.5 AMENDMENT (2026-12-05): stage S3.5 added the context-menu window
+# actions to the same dispatcher (TaskTools.js closeWindow /
+# closeAllWindows), whose native call is TasksModel::requestClose
+# (tasksmodel.h:789, Q_INVOKABLE; verified source semantics: a normal
+# close request — never a forced termination). The dispatcher therefore
+# now drives exactly FOUR native request methods; the exact S3.5
+# dispatcher surface is pinned stricter by S3.5-09 below (context
+# helpers, action-time resolvers, and the rule that launcher management
+# stays out of the dispatcher).
 requests33 = set(re.findall(r"tasksModel\.(request\w+)\(", tasktools)) \
     | set(re.findall(r"tasksModel\.(request\w+)\(", s3qml))
 check(requests33 == {"requestActivate", "requestNewInstance",
-                      "requestToggleMinimized"},
+                      "requestToggleMinimized", "requestClose"},
       "S3.3-05 the interaction drives exactly requestActivate / "
-      "requestNewInstance / requestToggleMinimized",
+      "requestNewInstance / requestToggleMinimized / requestClose",
       str(sorted(requests33)))
 for role in ("IsActive", "LastActivated", "StackingOrder"):
     check(f"TaskManager.AbstractTasksModel.{role}" in tasktools,
@@ -1375,7 +1385,19 @@ if tasktools:
 # methods in the menu, no S3.5 tokens anywhere). This ban keeps
 # holding — unchanged and unweakened — for every OTHER panel UI file
 # (TaskIcon.qml) and the TaskTools dispatcher.
-S34_GOVERNED_FILES = {"main.qml", "TaskContextMenu.qml"}
+#
+# S3.5 AMENDMENT (2026-12-05): the S3.5 scope legitimately added the
+# context-menu window actions to the TaskTools dispatcher — the
+# `requestClose` native call now lives there (exactly how S3.4 put the
+# launcher calls in the menu: the interaction code drives the model's
+# native requests). The dispatcher's exact surface is now pinned
+# — stricter — by S3.3-02/S3.3-04/S3.3-05 (the amended request
+# allow-list) and the new S3.5-06…S3.5-09 section below (the window
+# helpers' form, the action-time index rule, and the rule that
+# launcher management stays OUT of the dispatcher). This ban keeps
+# holding — unchanged and unweakened — for every other panel UI file
+# (TaskIcon.qml).
+S34_GOVERNED_FILES = {"main.qml", "TaskContextMenu.qml", "TaskTools.js"}
 for f in sorted(PANEL_UI_DIR.glob("*.qml")) + [tasktools_path]:
     if not f.is_file():
         continue
@@ -1557,6 +1579,14 @@ if taskmenu:
 # S3.4-06: pin/unpin use the correct URLs and exactly the two verified
 # launcher request methods — nothing else drives the model from the
 # menu; pin and unpin are mutually exclusive on the same pinned state.
+#
+# S3.5 NOTE (2026-12-05): this check stays UNCHANGED and still exact —
+# the S3.5 window actions deliberately add NO model request call to
+# the menu file: they flow through the ported dispatcher (TaskTools.js
+# activateWindow / closeWindow / closeAllWindows), exactly like the
+# S3.3 click semantics flow through TaskTools.activateTask. The
+# dispatcher's own four-method allow-list is S3.3-05 (amended); its
+# window-helper contract is S3.5-09 below.
 if taskmenu:
     check("tasksModel.requestAddLauncher(menu.launcherUrl)" in taskmenu,
           "S3.4-06 pin uses requestAddLauncher with the WITH-icon "
@@ -1606,9 +1636,17 @@ if taskmenu:
           and "makeModelIndex(newPos)" in taskmenu,
           "S3.4-07 rows are re-resolved at action time through "
           "makeModelIndex (no stored rows)")
-    check(re.search(r"makeModelIndex\([^)]*,", taskmenu) is None,
+    makeModelIndexNoChild = re.search(r"makeModelIndex\([^)]*,", taskmenu)
+    check(makeModelIndexNoChild is None,
           "S3.4-07 no child-row enumeration in the menu (grouped-window "
           "lists are S3.5)")
+    # S3.5 NOTE (2026-12-05): this per-FILE ban stays UNCHANGED and
+    # still holds — the S3.5 grouped-window list deliberately does not
+    # enumerate inside the menu file: the host builds the plain window
+    # snapshot through the dispatcher's contextWindowList (enumeration
+    # lives in TaskTools.js, where the S3.3 group code already
+    # enumerates children), and the menu renders that snapshot. The
+    # menu-side S3.5 contract is S3.5-02…S3.5-08 below.
     check(re.search(r"launcherPosition\(launcherUrlWithoutIcon\);\s*\n"
                     r"\s*if \(pos === -1\)", taskmenu) is not None,
           "S3.4-07 the action-time re-read aborts safely if the app was "
@@ -1617,6 +1655,15 @@ if taskmenu:
 # S3.4-08: nothing beyond the S3.4 scope — no S3.5 functionality
 # (per-window entries, close, child-window menus), no excluded gestures,
 # no timers — in the menu or the host.
+#
+# S3.5 NOTE (2026-12-05): these per-FILE bans stay UNCHANGED and still
+# hold — the S3.5 window functionality deliberately lives OUTSIDE these
+# two files' token surfaces: the window actions run through the
+# dispatcher (TaskTools.js, governed by the amended S3.3-05 and the new
+# S3.5-06…S3.5-09) and the per-window data arrives as the plain
+# windowSnapshot built by the host (governed by S3.5-02/S3.5-08). The
+# menu keeps exactly its S3.4 launcher tokens plus the TaskTools
+# delegation pinned below.
 menu_bans34 = ("requestActivate", "requestNewInstance",
                "requestToggleMinimized", "requestClose",
                "requestToggleMaximized", "requestVirtualDesktops",
@@ -1686,6 +1733,359 @@ if s34_report_path.is_file():
     check(re.search(r"S3\.4 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
                     rep34) is not None,
           "S3.4-11 S3.4_REPORT.md states one of the four verdicts")
+
+# ---------------------------------------------------------------- S3.5 (grouped windows & window-list menu)
+# Structural contract of stage S3.5 (brief S3.5 § 5–§ 11): the S3.4
+# context menu grows window management — Activate Window / Close
+# Window for a single running window, a per-window section for grouped
+# applications, and Close All Windows behind a confirmation submenu.
+# Architecture (the plan's S3.5 section): the HOST captures a plain
+# window snapshot at open time (the dispatcher enumerates group
+# children through makeModelIndex(row, childRow) — tasksmodel.h:994 —
+# and reads each window's transient id / title / state through the
+# data() invocable); the MENU renders that snapshot and delegates
+# every action to the dispatcher helpers, which re-resolve the CURRENT
+# row at click time by the transient window id (never a cached row or
+# QModelIndex, never a persisted id — brief § 7). Closing is the native
+# TasksModel::requestClose (tasksmodel.h:789; the Wayland model issues
+# a normal window close, never a forced termination), and Close All
+# rides the grouping proxy's native group-close semantics (one
+# requestClose on the group-parent row). A model guard closes the menu
+# on every structural model change. No second model, no proxy of our
+# own, no timers, no popup windows, no previews, no drag/wheel/audio.
+S35_REQUIRED = [
+    "tests/s3.5/README.md",
+    "S3.5_REPORT.md",
+]
+for rel in S35_REQUIRED:
+    check((ROOT / rel).is_file(), f"S3.5-01 required file: {rel}")
+
+# S3.5-02: the menu receives the plain window snapshot and derives its
+# window-section state from it — never from a row, an index, a name or
+# an icon; the single-window items are gated to exactly one window of a
+# non-grouped row (a launcher with no running window gets NO window
+# action at all).
+if taskmenu:
+    check("required property var windowSnapshot" in taskmenu,
+          "S3.5-02 the menu receives the open-time window snapshot as a "
+          "required input (plain data: transient ids, titles, flags)")
+    check("readonly property int windowCount: windows.length" in taskmenu,
+          "S3.5-02 the menu derives the window count from the snapshot")
+    check("readonly property bool isGroup: windowSnapshot" in taskmenu,
+          "S3.5-02 the group gate reads the snapshot's verified "
+          "isGroupParent flag (never a title/name heuristic)")
+    check("visible: menu.singleWindow" in taskmenu,
+          "S3.5-02 the single-window items are visible only for exactly "
+          "one window of a non-grouped row")
+    check('i18n("Activate Window")' in taskmenu
+          and 'i18n("Close Window")' in taskmenu,
+          "S3.5-02 the two single-window actions exist (brief § 5 minimum)")
+    check("enabled: menu.singleWindow && menu.windowSnapshot.isClosable"
+          " === true" in taskmenu,
+          "S3.5-02 Close Window respects the model's closability flag "
+          "(offered only when the window can be closed)")
+
+# S3.5-03: the single-window actions delegate to the dispatcher with
+# the window's transient id (the menu never resolves an index of its
+# own; the re-resolution at click time lives in TaskTools.js — § 06).
+if taskmenu:
+    check("TaskTools.activateWindow(menu.windows[0].winId," in taskmenu,
+          "S3.5-03 Activate Window passes the window id to the dispatcher")
+    check("TaskTools.closeWindow(menu.windows[0].winId," in taskmenu,
+          "S3.5-03 Close Window passes the window id to the dispatcher")
+    check('import "../code/TaskTools.js" as TaskTools' in taskmenu,
+          "S3.5-03 the menu delegates window actions through the ported "
+          "dispatcher (the same import the host uses)")
+
+# S3.5-04: the dynamic grouped-window section — built once at open time
+# with the verified upstream mechanics (Qt.createQmlObject a MenuItem
+# parented to the menu, position it with addMenuItem(item, before)),
+# anchored before the group-level Close All item, with a section header,
+# per-window Activate/Close pairs, distinguishing labels and per-child
+# closability gating.
+if taskmenu:
+    check("function buildWindowSection(): void {" in taskmenu,
+          "S3.5-04 the menu builds its window section in one function")
+    check("Component.onCompleted: {\n        buildWindowSection();" in taskmenu,
+          "S3.5-04 the section is built once at menu-open time (before "
+          "openRelative builds the native menu)")
+    check("Qt.createQmlObject(`" in taskmenu
+          and "PlasmaExtras.MenuItem {}" in taskmenu,
+          "S3.5-04 dynamic entries use the verified upstream "
+          "Qt.createQmlObject MenuItem form")
+    check("menu.addMenuItem(header, closeAllItem)" in taskmenu
+          and "menu.addMenuItem(activateEntry, closeAllItem)" in taskmenu
+          and "menu.addMenuItem(closeEntry, closeAllItem)" in taskmenu,
+          "S3.5-04 dynamic entries are positioned with the verified "
+          "addMenuItem(item, before) invocable (anchored before the "
+          "group-level item)")
+    check("header.section = true" in taskmenu
+          and 'header.text = i18n("Windows")' in taskmenu,
+          "S3.5-04 the window list carries a section header")
+    check('i18n("Activate: %1", label)' in taskmenu
+          and 'i18n("Close: %1", label)' in taskmenu,
+          "S3.5-04 each child window offers BOTH activate and close "
+          "(unambiguous, self-describing entries)")
+    check("closeEntry.enabled = record.isClosable === true" in taskmenu,
+          "S3.5-04 per-window close respects that window's closability")
+    check("TaskTools.activateWindow(record.winId, menu.tasksModel)"
+          in taskmenu
+          and "TaskTools.closeWindow(record.winId, menu.tasksModel)"
+          in taskmenu,
+          "S3.5-04 the per-window actions carry the entry's own window "
+          "id into the dispatcher (per-entry closure)")
+    check("function windowLabel(record, index, titleCounts): string"
+          in taskmenu,
+          "S3.5-04 labels come from a dedicated label function")
+    check('i18n("Window %1", index + 1)' in taskmenu,
+          "S3.5-04 empty titles fall back to a positional name")
+    check("titleCounts[title] = (titleCounts[title] || 0) + 1;"
+          in taskmenu,
+          "S3.5-04 identical titles are disambiguated (the brief's "
+          "distinguishing-fallback requirement)")
+    check('i18n("Minimized")' in taskmenu,
+          "S3.5-04 minimized windows are marked in the label")
+
+# S3.5-05: Close All Windows — group-gated, closability-gated, and
+# confirmed through a submenu built with the verified upstream nested
+# menu form (a PlasmaExtras.Menu whose visualParent is the item's
+# action becomes that item's submenu), with the count and application
+# named in the question, an explicit confirm entry and an explicit
+# cancel entry.
+if taskmenu:
+    check('i18n("Close All Windows")' in taskmenu,
+          "S3.5-05 the group-level Close All Windows entry exists")
+    check("visible: menu.isGroup && menu.windowCount > 0" in taskmenu,
+          "S3.5-05 Close All Windows shows only for a group with at "
+          "least one listed window")
+    check("enabled: menu.isGroup && menu.windowSnapshot.isClosable"
+          " === true" in taskmenu,
+          "S3.5-05 Close All Windows is offered only when the group "
+          "reports closability")
+    check("readonly property PlasmaExtras.Menu confirmMenu:"
+          in taskmenu
+          and "visualParent: closeAllItem.action" in taskmenu,
+          "S3.5-05 the confirmation submenu uses the verified nested-menu "
+          "form (visualParent = the item's action)")
+    check("i18np(" in taskmenu,
+          "S3.5-05 the confirmation question names the window count "
+          "(pluralized)")
+    check("menu.windowCount, menu.appLabel" in taskmenu,
+          "S3.5-05 the confirmation question names the application")
+    check("TaskTools.closeAllWindows(menu.windowIds()," in taskmenu,
+          "S3.5-05 confirming passes the listed window ids to the "
+          "dispatcher's close-all")
+    check('i18n("Cancel")' in taskmenu,
+          "S3.5-05 the confirmation carries an explicit Cancel entry "
+          "(canceling sends no close request)")
+    check("separator: true\n        visible: activateItem.visible"
+          in taskmenu,
+          "S3.5-05 the window section is separated from the launcher "
+          "section only when window actions exist")
+
+# S3.5-06: index safety (brief § 7) — no QModelIndex is cached anywhere;
+# the menu's only index resolutions remain the S3.4 reorder scan; every
+# window action re-resolves its target at CLICK time by the transient
+# window id; a window id is never persisted (no configuration writes,
+# no launcher-list assignment, no window ids in the schema).
+if taskmenu:
+    check(taskmenu.count("makeModelIndex(") == 2,
+          "S3.5-06 the menu still resolves indexes ONLY inside the S3.4 "
+          "reorder scan (window actions delegate to the dispatcher)",
+          f"found {taskmenu.count('makeModelIndex(')} call sites")
+    check(re.search(r"readonly property Connections modelGuard",
+                    taskmenu) is not None,
+          "S3.5-06 the menu carries a model guard (the upstream property "
+          "form — Connections cannot be a direct child of the menu)")
+    for guard in ("function onRowsInserted(): void { menu.close(); }",
+                  "function onRowsRemoved(): void { menu.close(); }",
+                  "function onModelReset(): void { menu.close(); }",
+                  "function onLayoutChanged(): void { menu.close(); }"):
+        check(guard in taskmenu,
+              f"S3.5-06 the model guard closes the menu on structural "
+              f"changes ({guard.split('function on')[1].split('(')[0]})")
+if tasktools:
+    check("pinnedLaunchers" not in tasktools
+          and "writeConfig" not in tasktools,
+          "S3.5-06 the dispatcher never persists anything (transient "
+          "window ids live only inside a menu's lifetime)")
+    check("launcherList =" not in tasktools,
+          "S3.5-06 the dispatcher never assigns the launcher list")
+mainxml35 = read(PANEL_PACKAGE / "contents" / "config" / "main.xml") \
+    if (PANEL_PACKAGE / "contents" / "config" / "main.xml").is_file() else ""
+if mainxml35:
+    check(mainxml35.count("<entry ") == 1,
+          "S3.5-06 the config schema stays the S3.1 single-entry form "
+          "(no window ids or other new persisted state)",
+          f"found {mainxml35.count('<entry ')} entries")
+    check("WinId" not in mainxml35 and "windowId" not in mainxml35,
+          "S3.5-06 no window id is persisted in the configuration")
+
+# S3.5-07: the dispatcher's open-time snapshot — group children come
+# from the verified child-index form, single windows report themselves,
+# launchers report nothing, and every record carries the verified
+# per-window data (WinIdList first entry as the transient id, the
+# Qt::DisplayRole title, the state flags).
+if tasktools:
+    check("function contextWindowList(row, model, tasksModel)" in tasktools,
+          "S3.5-07 the dispatcher owns the open-time snapshot builder")
+    check("model.IsGroupParent) {" in tasktools
+          or "model.IsGroupParent)" in tasktools,
+          "S3.5-07 the snapshot branches on the verified group-parent "
+          "role (identification through model information, never names)")
+    check("makeModelIndex(row, i)" in tasktools,
+          "S3.5-07 group children are enumerated through the verified "
+          "child-index form at open time")
+    check("function windowRecordAt(taskIndex, position, tasksModel)"
+          in tasktools,
+          "S3.5-07 the per-window record builder exists")
+    check("TaskManager.AbstractTasksModel.WinIdList" in tasktools
+          and "winIds[0]" in tasktools,
+          "S3.5-07 the record's transient id is the first WinIdList entry")
+    check("tasksModel.data(taskIndex, QtDisplayRole)" in tasktools,
+          "S3.5-07 the record's title comes from the DisplayRole "
+          "constant (verified value, not a magic literal)")
+    for role in ("IsMinimized", "IsActive", "IsClosable"):
+        check(f"TaskManager.AbstractTasksModel.{role}" in tasktools,
+              f"S3.5-07 the record reads the verified {role} flag")
+    check('"windows": windows,' in tasktools
+          and '"isGroupParent": model.IsGroupParent === true' in tasktools
+          and '"isClosable": model.IsClosable === true' in tasktools,
+          "S3.5-07 the snapshot carries the row's group/closable flags "
+          "alongside the window records")
+
+# S3.5-08: the host hand-off — the right-clicked delegate forwards its
+# CURRENT row and live model data; the host builds the snapshot through
+# the dispatcher and passes it as plain data into the lazy menu
+# Component.
+if s3qml:
+    check("function openTaskContextMenu(delegateItem, row, model): void {"
+          in s3qml,
+          "S3.5-08 the opener receives the clicked row for the one-shot "
+          "snapshot build (live row, click-time rule)")
+    check('"windowSnapshot": TaskTools.contextWindowList(row, model, '
+          'tasksModel),' in s3qml,
+          "S3.5-08 the host passes the plain window snapshot into the "
+          "menu (plain data; never a row or index)")
+    handlers35 = qml_blocks(s3qml, "TapHandler")
+    right35 = [h for h in handlers35 if "Qt.RightButton" in h]
+    if len(right35) == 1:
+        check("taskDelegate.index" in right35[0],
+              "S3.5-08 the right handler forwards the delegate's "
+              "CURRENT row to the opener")
+
+# S3.5-09: the dispatcher's window-action contract — every action
+# resolves the CURRENT target at click time by the transient window id
+# (a stale entry degrades to a safe no-op, never an operation on a
+# different window); activation restores minimized windows; closing is
+# exactly one native close request per window, and Close All resolves
+# the current top-level row and issues ONE native close on it (the
+# grouping proxy's native group-close semantics); launcher management
+# stays out of the dispatcher (it lives in the menu, S3.4-06).
+if tasktools:
+    check("function windowRowFor(winId, tasksModel)" in tasktools
+          and "function windowIndexFor(winId, tasksModel)" in tasktools,
+          "S3.5-09 the action-time resolvers exist (id → current row, "
+          "id → current window index)")
+    check("winIds.indexOf(winId) !== -1" in tasktools,
+          "S3.5-09 targets are matched through the model's own window-id "
+          "role data (never titles, never rows remembered from open time)")
+    check("function activateWindow(winId, tasksModel)" in tasktools,
+          "S3.5-09 the per-window activate action exists")
+    check(re.search(r"function activateWindow\([\s\S]*?"
+                    r"if \(index === undefined\) \{\s*return;", tasktools)
+          is not None,
+          "S3.5-09 activation aborts safely when the window is gone "
+          "(stale-entry no-op)")
+    check(re.search(r"function activateWindow\([\s\S]*?"
+                    r"IsMinimized\) === true\) \{\s*"
+                    r"tasksModel\.requestToggleMinimized\(index\);\s*\}"
+                    r"[\s\S]*?tasksModel\.requestActivate\(index\);",
+                    tasktools) is not None,
+          "S3.5-09 activation restores a minimized window first (the "
+          "verified two-request sequence)")
+    check("function closeWindow(winId, tasksModel)" in tasktools,
+          "S3.5-09 the per-window close action exists")
+    close_block35 = re.search(r"function closeWindow\([^)]*\)\s*\{"
+                               r"[\s\S]*?\n\}", tasktools)
+    check(close_block35 is not None
+          and "if (index === undefined) {" in close_block35.group(0)
+          and close_block35.group(0).count("tasksModel.requestClose(index);") == 1
+          and "requestToggle" not in close_block35.group(0),
+          "S3.5-09 a single window close is exactly ONE native close "
+          "request, and a stale entry is a no-op")
+    check("function closeAllWindows(winIds, tasksModel)" in tasktools,
+          "S3.5-09 the group close-all action exists")
+    check("tasksModel.requestClose(tasksModel.makeModelIndex(row));"
+          in tasktools,
+          "S3.5-09 close-all issues ONE native close on the resolved "
+          "top-level row (the grouping proxy's native group close)")
+    for token in ("requestAddLauncher", "requestRemoveLauncher",
+                  "syncLaunchers", "tasksModel.move("):
+        check(token not in tasktools,
+              f"S3.5-09 no '{token}' in the dispatcher (launcher "
+              "management stays in the menu component)")
+
+# S3.5-10: the S3.4 launcher management is fully preserved in the menu
+# (the four entries, the reorder contract, the persistence reuse are
+# S3.4-05…S3.4-09 — asserted here as the S3.5 brief's preservation
+# requirement).
+if taskmenu:
+    for item in ("Pin to Dock", "Remove from Dock", "Move earlier",
+                 "Move later"):
+        check(f'i18n("{item}")' in taskmenu,
+              f"S3.5-10 the S3.4 entry '{item}' is preserved")
+    check("tasksModel.move(row, newPos);" in taskmenu
+          and "tasksModel.syncLaunchers();" in taskmenu,
+          "S3.5-10 the S3.4 reorder contract is preserved")
+
+# S3.5-11: nothing beyond the S3.5 scope — no group popup windows, no
+# previews, no drag/wheel/audio, no process-level tokens, no view
+# machinery in the menu (the dynamic section is createQmlObject-only).
+s35_menu_bans = ("GroupDialog", "PopupPlasmaWindow", "AppPid", "kill",
+                 "preview", "PipeWire", "audio", "mpris", "Instantiator",
+                 "Repeater", "ListModel", "ListView")
+for token in s35_menu_bans:
+    check(token not in taskmenu,
+          f"S3.5-11 no '{token}' in TaskContextMenu.qml (outside the "
+          "S3.5 scope)")
+for token in ("GroupDialog", "PopupPlasmaWindow", "AppPid", "kill",
+              "preview", "PipeWire", "mpris"):
+    check(token not in tasktools,
+          f"S3.5-11 no '{token}' in TaskTools.js (outside the S3.5 scope)")
+
+# S3.5-12: the runtime kit README carries the manual matrix (the
+# S1–S3.4 kit convention: statuses, safety, exact commands, rollback,
+# rows mapped 1:1 to the S3.5 brief's § 11.2 matrix).
+s35_readme_path = ROOT / "tests" / "s3.5" / "README.md"
+if s35_readme_path.is_file():
+    r35 = read(s35_readme_path)
+    for marker in ("R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8",
+                   "R9", "R10", "R11", "R12", "R13", "R14",
+                   "NOT TESTED", "USER CONFIRMATION", "kpackagetool6"):
+        check(marker in r35, f"S3.5-12 tests/s3.5/README.md contains "
+                             f"'{marker}'")
+
+# S3.5-13: S3.5_REPORT.md carries the stage contract (A–J per the S3.5
+# brief § 12), the verified-API citations for every used TasksModel
+# method, and one of the four verdicts.
+s35_report_path = ROOT / "S3.5_REPORT.md"
+if s35_report_path.is_file():
+    rep35 = read(s35_report_path)
+    for marker in ("A. Summary", "B. Individual window actions",
+                   "C. Grouped windows", "D. Close All Windows",
+                   "E. Index safety", "F. API usage", "G. Files changed",
+                   "H. Tests", "I. Known limitations", "J. Git status",
+                   "NOT TESTED", "USER CONFIRMATION", "requestClose"):
+        check(marker in rep35, f"S3.5-13 S3.5_REPORT.md contains "
+                               f"'{marker}'")
+    for cite in ("tasksmodel.h:765", "tasksmodel.h:789",
+                 "tasksmodel.h:994", "tasksmodel.h:114"):
+        check(cite in rep35,
+              f"S3.5-13 S3.5_REPORT.md cites the verified API '{cite}'")
+    check(re.search(r"S3\.5 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
+                    rep35) is not None,
+          "S3.5-13 S3.5_REPORT.md states one of the four verdicts")
 
 # ---------------------------------------------------------------- summary
 print()
