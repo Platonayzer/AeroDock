@@ -27,8 +27,17 @@
     minimizes the active window, and cycles or most-recently-used
     activates grouped windows; middle click and Shift+left click
     request a new application instance. TaskIcon.qml itself stays the
-    pure visual leaf of S3.2 (byte-untouched); context menus, the
-    wheel, drag-and-drop, reordering and tooltips remain S3.4+.
+    pure visual leaf of S3.2 (byte-untouched).
+    Context menu: stage S3.4 — a third, right-button TapHandler on
+    the delegate opens the S3.4 context menu (pin / unpin / reorder
+    the pinned launchers): the menu is created lazily per click from
+    the taskMenuComponent below, destroys itself when it closes, and
+    identifies applications only through their launcher URLs plus
+    the model's own native launcher methods (requestAddLauncher,
+    requestRemoveLauncher, launcherPosition, move, syncLaunchers —
+    contents/ui/TaskContextMenu.qml, the S3.4 contract). The wheel,
+    drag-and-drop, tooltips and the S3.5 group/window-list menus
+    remain later stages.
 
     The containment keeps the S0 contract (root type ContainmentItem,
     package org.aerodock.panel, type Panel) and the S2 geometry model:
@@ -60,7 +69,10 @@
         application icon and state indicators (see TaskIcon.qml).
         Stage S3.3 then made those tiles interactive (launching,
         window activation, new-instance gestures — the TapHandlers in
-        the delegate).
+        the delegate), and stage S3.4 gave them a right-click context
+        menu for pinning, unpinning and reordering the pinned
+        launchers (the taskMenuComponent + openTaskContextMenu()
+        below, with the menu itself in TaskContextMenu.qml).
 
     S3.1 model contract (S3_IMPLEMENTATION_PLAN § 6.2, § 8, § 10.6):
 
@@ -378,6 +390,24 @@ ContainmentItem {
                                                      tasksModel);
                     }
                 }
+
+                // ---- S3.4: right-click context menu -------------------------
+                // A third, button-separated handler: a right click can
+                // never reach the S3.3 left/middle handlers and vice
+                // versa (TapHandlers accept only their own buttons). It
+                // forwards the delegate's live model data to the host's
+                // openTaskContextMenu(), which creates the menu lazily
+                // from the taskMenuComponent. Startup rows (the transient
+                // spinner tile of an application that is already
+                // launching) open no menu — the S3.3 startup no-op
+                // convention extended to the right button.
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: (eventPoint, button) => {
+                        root.openTaskContextMenu(taskDelegate,
+                                                 taskDelegate.model);
+                    }
+                }
             }
         }
 
@@ -395,5 +425,50 @@ ContainmentItem {
             opacity: 0.65
             font: Kirigami.Theme.smallFont
         }
+    }
+
+    // ---- Context menu (S3.4: pin / unpin / reorder) -----------------------
+    // Lazy lifecycle (the upstream task manager + P1 pattern, the brief's
+    // § 5.1): the Component below instantiates NOTHING until a right click
+    // happens; openTaskContextMenu() then creates exactly one menu with
+    // createObject(), and the menu destroys itself when its status becomes
+    // Closed (TaskContextMenu.qml) — no menu object stays alive between
+    // clicks, none is ever instantiated per delegate. Repeated open/close
+    // cycles cannot accumulate objects (the destroy-on-Closed guarantee).
+    Component {
+        id: taskMenuComponent
+
+        TaskContextMenu {
+        }
+    }
+
+    // Opens the S3.4 context menu of one dock item. The delegate passes
+    // ITSELF (the menu's visualParent) and its LIVE model data; the menu
+    // receives the item's launcher URLs as plain identity values and
+    // decides everything else through the model's native methods — no row
+    // or model index is ever stored anywhere (the S3.3 click-time rule;
+    // TaskContextMenu.qml re-resolves rows at action time).
+    //
+    // Startup rows open no menu (see the delegate's right TapHandler), and
+    // rows without a launcher URL (windows the model could not map to any
+    // application) have nothing to pin, unpin or reorder — no menu either,
+    // instead of an empty popup.
+    function openTaskContextMenu(delegateItem, model): void {
+        if (model.IsStartup) {
+            return;
+        }
+
+        const urlWithoutIcon = model.LauncherUrlWithoutIcon;
+        if (!urlWithoutIcon || urlWithoutIcon.toString() === "") {
+            return;
+        }
+
+        taskMenuComponent.createObject(delegateItem, {
+            "visualParent": delegateItem,
+            "tasksModel": tasksModel,
+            "launcherUrl": model.LauncherUrl,
+            "launcherUrlWithoutIcon": urlWithoutIcon,
+            "edgeLocation": Plasmoid.location,
+        }).openRelative();
     }
 }

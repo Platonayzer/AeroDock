@@ -799,14 +799,23 @@ if s3qml:
 # S3-04: exactly ONE production TasksModel, owned by the containment
 # root; no internal libtaskmanager types (not QML elements in 6.8);
 # no ListView (plan § 5.2 — Repeater only).
+#
+# S3.4 AMENDMENT (2026-12-05): stage S3.4 added the context-menu
+# component (TaskContextMenu.qml), which imports org.kde.taskmanager
+# for the ROLE ENUM VALUES (AbstractTasksModel.LauncherUrlWithoutIcon —
+# the same namespace TaskTools.js imports for the same reason) but
+# instantiates no model. The single-TasksModel rule is untouched and
+# is re-asserted — stricter — by S3.4-02 below (no model instantiation
+# pattern in the menu file at all); the import-only carve-out is
+# scoped to exactly this one file.
 if s3qml:
     decls3 = re.findall(r"^\s*TaskManager\.TasksModel\s*\{", s3qml, re.M)
     check(len(decls3) == 1,
           "S3-04 exactly one TaskManager.TasksModel in the panel host",
           f"found {len(decls3)}")
     for f in sorted((PANEL_PACKAGE / "contents" / "ui").glob("*.qml")):
-        if f == PANEL_MAIN_QML:
-            continue
+        if f == PANEL_MAIN_QML or f.name == "TaskContextMenu.qml":
+            continue   # host: the one model; menu: role enums only (S3.4-02)
         other3 = read(f)
         check("org.kde.taskmanager" not in other3,
               f"S3-04 no taskmanager import outside main.qml ({f.name})")
@@ -1049,9 +1058,21 @@ if taskicon:
 # holding — unchanged and unweakened — for every OTHER panel UI file:
 # TaskIcon.qml remains the purely visual leaf of the S3.2 contract,
 # and no UI file may imply features beyond S3.3.
+#
+# S3.4 AMENDMENT (2026-12-05): stage S3.4 then added the right-click
+# context menu (contents/ui/TaskContextMenu.qml) — its menu items,
+# launcher request calls and the launcherPosition/makeModelIndex
+# reads are the S3.4 contract, pinned exactly by the new S3.4-02…
+# S3.4-08 section below (which enforces a stricter, precise surface
+# for the menu: exactly four items, exactly the two launcher request
+# methods, action-time row re-resolution, no S3.5 tokens). The rule
+# here keeps holding — unchanged and unweakened — for every remaining
+# panel UI file: TaskIcon.qml stays the purely visual leaf.
 for f in sorted(PANEL_UI_DIR.glob("*.qml")):
     if f.name == "main.qml":
         continue   # governed by S3.3-03…S3.3-10 since S3.3 (see above)
+    if f.name == "TaskContextMenu.qml":
+        continue   # governed by S3.4-02…S3.4-08 since S3.4 (see below)
     src32 = read(f)
     check(re.search(r"(TapHandler|HoverHandler|WheelHandler|MouseArea|MouseHandler)",
                     src32) is None,
@@ -1209,6 +1230,16 @@ def qml_blocks(src: str, opener: str) -> list[str]:
 # middle-button handler forwarding to TaskTools.requestNewInstance,
 # the TaskTools.js import, the delegate id and the live row
 # (`required property int index`) the handlers read at click time.
+#
+# S3.4 AMENDMENT (2026-12-05): stage S3.4 added a THIRD TapHandler to
+# the same delegate — the right-button context-menu opener. The
+# S3.3 left/middle contract below is UNCHANGED and unweakened (same
+# count expectation lifted from two to three only because the S3.4
+# handler joins the pair; the left/middle dispatch assertions are
+# byte-identical to before). The right handler's exact surface is
+# pinned — stricter — by S3.4-03 below (right button only, opens the
+# menu, never an activation, never present in the left/middle
+# handlers).
 if s3qml:
     check(re.search(r'import\s+"\.\./code/TaskTools\.js"\s+as\s+TaskTools',
                     s3qml) is not None,
@@ -1218,11 +1249,12 @@ if s3qml:
     check(re.search(r"id:\s*taskDelegate", s3qml) is not None,
           "S3.3-03 the delegate carries the id the handlers read from")
     handlers33 = qml_blocks(s3qml, "TapHandler")
-    check(len(handlers33) == 2,
-          "S3.3-03 exactly two TapHandlers in the delegate (left + middle)",
+    check(len(handlers33) == 3,
+          "S3.3-03 exactly three TapHandlers in the delegate "
+          "(left + middle + the S3.4 right-button menu opener)",
           f"found {len(handlers33)}")
-    if len(handlers33) == 2:
-        left33, middle33 = handlers33
+    if len(handlers33) == 3:
+        left33, middle33 = handlers33[0], handlers33[1]
         check("Qt.LeftButton" in left33
               and "TaskTools.activateTask(" in left33,
               "S3.3-03 the left TapHandler dispatches TaskTools.activateTask")
@@ -1234,6 +1266,9 @@ if s3qml:
               "S3.3-03 the middle TapHandler dispatches TaskTools.requestNewInstance")
         check("TaskTools.activateTask(" not in middle33,
               "S3.3-03 the middle TapHandler never runs the activation path")
+        check("Qt.RightButton" not in left33 and "Qt.RightButton" not in middle33,
+              "S3.3-03 the S3.3 handlers stay button-separated "
+              "(no right-button handling outside the S3.4 handler)")
 
 # S3.3-04: the click-time index rule (brief § 5.1) — every model index
 # is derived at interaction time inside the dispatcher through the
@@ -1329,9 +1364,23 @@ if tasktools:
 # no right-click menu, no wheel, no drag-and-drop, no reordering, no
 # window close, no pin/unpin, no further window-state requests (these
 # belong to S3.4+ or are excluded by the brief § 6.6/§ 9).
+#
+# S3.4 AMENDMENT (2026-12-05): the S3.4 scope legitimately added the
+# right-click context menu — `Qt.RightButton`, the ContextMenu tokens,
+# the launcher request methods and the move/syncLaunchers calls now
+# live in exactly two files: main.qml (the right TapHandler + the lazy
+# menu opener) and TaskContextMenu.qml (the menu itself). Both are
+# governed — stricter — by the new S3.4-03…S3.4-08 section (right
+# button only in the menu opener, exactly two launcher request
+# methods in the menu, no S3.5 tokens anywhere). This ban keeps
+# holding — unchanged and unweakened — for every OTHER panel UI file
+# (TaskIcon.qml) and the TaskTools dispatcher.
+S34_GOVERNED_FILES = {"main.qml", "TaskContextMenu.qml"}
 for f in sorted(PANEL_UI_DIR.glob("*.qml")) + [tasktools_path]:
     if not f.is_file():
         continue
+    if f.name in S34_GOVERNED_FILES:
+        continue   # governed by S3.4-03…S3.4-08 since S3.4 (see above)
     src = read(f)
     for token in ("Qt.RightButton", "onWheel", "WheelHandler",
                   "DragHandler", "HoverHandler", "MouseArea",
@@ -1368,6 +1417,275 @@ if s33_report_path.is_file():
     check(re.search(r"S3\.3 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
                     rep33) is not None,
           "S3.3-10 S3.3_REPORT.md states one of the four verdicts")
+
+# ---------------------------------------------------------------- S3.4 (context menu, pinning & reordering)
+# Structural contract of stage S3.4: the first functional right-click
+# context menu and launcher management (S3.4 brief § 5–§ 8; plan
+# § S3.4). A third, button-separated TapHandler on the host delegate
+# opens a lazily created menu (one Component + createObject per click,
+# destroy-on-Closed); the menu identifies applications ONLY through
+# their launcher URLs plus the model's native matcher
+# (TasksModel::launcherPosition — tasksmodel.h:756) and drives exactly
+# the verified native launcher methods: requestAddLauncher with the
+# WITH-icon LauncherUrl (tasksmodel.h:694), requestRemoveLauncher with
+# LauncherUrlWithoutIcon (tasksmodel.h:707), move() + syncLaunchers()
+# for reordering (tasksmodel.h:972/981) — with rows re-resolved at
+# ACTION time and movement boundaries checked on both sides. The S3.1
+# sync persists every change; no second representation of the list,
+# no timers, no polling, no S3.5 functionality (no per-window entries,
+# no close, no group popups).
+taskmenu_path = PANEL_UI_DIR / "TaskContextMenu.qml"
+taskmenu = read(taskmenu_path) if taskmenu_path.is_file() else ""
+
+S34_REQUIRED = [
+    "panel/org.aerodock.panel/contents/ui/TaskContextMenu.qml",
+    "tests/s3.4/README.md",
+    "S3.4_REPORT.md",
+]
+for rel in S34_REQUIRED:
+    check((ROOT / rel).is_file(), f"S3.4-01 required file: {rel}")
+
+# S3.4-02: the menu component's form — the on-target-proven P1 menu
+# lifecycle ported to the panel package: PlasmaExtras.Menu root, the
+# destroy-on-Closed lifecycle (NO "closed" signal — the P1 on-target
+# regression, re-enforced here for the new file), the role-enum
+# taskmanager import with NO model instantiation, no Plasmoid access
+# (TD-010), no timers, balanced braces.
+if taskmenu:
+    check("SPDX-License-Identifier" in taskmenu,
+          "S3.4-02 TaskContextMenu.qml has SPDX header")
+    check(re.search(r"^PlasmaExtras\.Menu\s*\{", taskmenu, re.M) is not None,
+          "S3.4-02 TaskContextMenu root is PlasmaExtras.Menu")
+    versioned34 = re.findall(r"^import org\.kde\.[\w.]+\s+\d+\.\d+",
+                             taskmenu, re.M)
+    check(not versioned34, "S3.4-02 TaskContextMenu has no versioned org.kde.* imports",
+          "; ".join(versioned34))
+    check("import org.kde.plasma.extras as PlasmaExtras" in taskmenu
+          and "import org.kde.plasma.core as PlasmaCore" in taskmenu
+          and "import org.kde.taskmanager as TaskManager" in taskmenu,
+          "S3.4-02 TaskContextMenu imports the verified menu/task surface")
+    check(taskmenu.count("{") == taskmenu.count("}"),
+          "S3.4-02 TaskContextMenu.qml braces balanced",
+          f"{taskmenu.count('{')} vs {taskmenu.count('}')}")
+    check("onStatusChanged" in taskmenu
+          and "PlasmaExtras.Menu.Closed" in taskmenu
+          and "menu.destroy()" in taskmenu,
+          "S3.4-02 the menu destroys itself on Status.Closed "
+          "(the P1/upstream lifecycle)")
+    check("onClosed" not in taskmenu,
+          "S3.4-02 the menu avoids the non-existent closed signal "
+          "(P1 on-target regression guard)")
+    check(re.search(r"TasksModel\s*\{", taskmenu) is None,
+          "S3.4-02 TaskContextMenu instantiates no model "
+          "(role enums only — the single-TasksModel rule)")
+    check(re.search(r"\bPlasmoid\.\w+", taskmenu) is None,
+          "S3.4-02 TaskContextMenu has no Plasmoid access (TD-010 boundary)")
+    check(re.search(r"^\s*Timer\s*\{", taskmenu, re.M) is None,
+          "S3.4-02 TaskContextMenu has no Timer (event-driven only)")
+    check("TaskManager.AbstractTasksModel" in taskmenu,
+          "S3.4-02 the menu reads role enums through the namespace "
+          "(the same import TaskTools.js uses)")
+
+# S3.4-03: the right-click wiring in the host — a third TapHandler,
+# button-separated from the S3.3 pair, dispatching ONLY the lazy menu
+# opener; the opener gates startup rows and URL-less rows; exactly one
+# menu Component whose instantiation is the only TaskContextMenu use.
+if s3qml:
+    handlers34 = qml_blocks(s3qml, "TapHandler")
+    right34 = [h for h in handlers34 if "Qt.RightButton" in h]
+    check(len(right34) == 1,
+          "S3.4-03 exactly one right-button TapHandler in the delegate",
+          f"found {len(right34)}")
+    if len(right34) == 1:
+        check("root.openTaskContextMenu(taskDelegate," in right34[0],
+              "S3.4-03 the right TapHandler opens only the context menu")
+        check("TaskTools.activateTask(" not in right34[0]
+              and "TaskTools.requestNewInstance(" not in right34[0],
+              "S3.4-03 right-click never triggers the S3.3 activation/"
+              "new-instance paths (button separation)")
+    check(re.search(r"function openTaskContextMenu\(", s3qml) is not None,
+          "S3.4-03 the host owns the menu opener (openTaskContextMenu)")
+    check("if (model.IsStartup) {" in s3qml,
+          "S3.4-03 the opener no-ops on startup rows (the S3.3 convention)")
+    check("urlWithoutIcon.toString() === \"\"" in s3qml,
+          "S3.4-03 the opener no-ops on rows without a launcher URL "
+          "(no empty menu)")
+    components34 = qml_blocks(s3qml, "Component")
+    check(len(components34) == 1,
+          "S3.4-03 exactly one menu Component in the host "
+          "(no permanently instantiated menu)",
+          f"found {len(components34)}")
+    if len(components34) == 1:
+        check("TaskContextMenu" in components34[0],
+              "S3.4-03 the Component wraps TaskContextMenu")
+    check("createObject(delegateItem" in s3qml
+          and ".openRelative()" in s3qml,
+          "S3.4-03 the menu is created by the host via createObject and "
+          "opened relative to the clicked tile")
+
+# S3.4-04: the lazy lifecycle end-to-end — the menu type is referenced
+# ONLY inside the menu Component (no delegate ever holds a menu), and
+# the destroy-on-Closed guarantee keeps repeated open/close cycles from
+# accumulating objects.
+if s3qml and taskmenu:
+    check(s3qml.count("TaskContextMenu {") == 1,
+          "S3.4-04 TaskContextMenu is instantiated only inside the menu "
+          "Component (lazy, one per right-click)")
+    check("createObject" in s3qml,
+          "S3.4-04 the menu is created lazily through Component.createObject()")
+
+# S3.4-05: launcher identification — URLs and the model's own matcher
+# only, never names or icon names; the identity is captured at
+# menu-open time and re-resolved at action time.
+if taskmenu:
+    check("required property var launcherUrl" in taskmenu
+          and "required property var launcherUrlWithoutIcon" in taskmenu,
+          "S3.4-05 the menu receives the row's launcher URLs as identity "
+          "inputs (captured from live model data at open time)")
+    check(taskmenu.count("launcherPosition(launcherUrlWithoutIcon)") >= 2,
+          "S3.4-05 pinned-ness is decided by launcherPosition() — the "
+          "model's own URL matcher — for visibility AND at action time")
+    check("visible: !menu.pinned" in taskmenu
+          and "visible: menu.pinned" in taskmenu,
+          "S3.4-05 item visibility derives from the native pinned state "
+          "(no name/icon-name identification)")
+    for token in ("AppName", "model.display", "decoration"):
+        check(token not in taskmenu,
+              f"S3.4-05 no identification through '{token}' "
+              "(names are not identity)")
+
+# S3.4-06: pin/unpin use the correct URLs and exactly the two verified
+# launcher request methods — nothing else drives the model from the
+# menu; pin and unpin are mutually exclusive on the same pinned state.
+if taskmenu:
+    check("tasksModel.requestAddLauncher(menu.launcherUrl)" in taskmenu,
+          "S3.4-06 pin uses requestAddLauncher with the WITH-icon "
+          "LauncherUrl (the icon query is deliberately preserved)")
+    check("tasksModel.requestRemoveLauncher(menu.launcherUrlWithoutIcon)"
+          in taskmenu,
+          "S3.4-06 unpin uses requestRemoveLauncher with "
+          "LauncherUrlWithoutIcon (identity only, the speed-optimization "
+          "role)")
+    requests34 = set(re.findall(r"tasksModel\.(request\w+)\(", taskmenu))
+    check(requests34 == {"requestAddLauncher", "requestRemoveLauncher"},
+          "S3.4-06 the menu drives exactly requestAddLauncher / "
+          "requestRemoveLauncher",
+          str(sorted(requests34)))
+    pin_block34 = next((b for b in qml_blocks(taskmenu, "PlasmaExtras.MenuItem")
+                        if "Pin to Dock" in b), "")
+    unpin_block34 = next((b for b in qml_blocks(taskmenu, "PlasmaExtras.MenuItem")
+                          if "Remove from Dock" in b), "")
+    check("visible: !menu.pinned" in pin_block34
+          and "visible: menu.pinned" in unpin_block34,
+          "S3.4-06 pin and unpin are never offered for the same item")
+
+# S3.4-07: the reorder — move() + syncLaunchers() as a pair, movement
+# boundaries checked client-side AND visibility-gated to pinned
+# launchers that can actually move; every row is re-resolved at ACTION
+# time (the menu may outlive model changes); no stored rows or indexes.
+if taskmenu:
+    check("tasksModel.move(row, newPos);" in taskmenu
+          and "tasksModel.syncLaunchers();" in taskmenu,
+          "S3.4-07 reordering is move() followed by syncLaunchers()")
+    check("newPos < 0 || newPos >= tasksModel.count" in taskmenu,
+          "S3.4-07 movement boundaries are checked before the move")
+    check("launcherPosition(neighborUrl) === -1" in taskmenu,
+          "S3.4-07 the destination must itself be a pinned launcher slot "
+          "(reordering stays inside the pinned section)")
+    check("visible: menu.pinned && menu.launcherPos > 0" in taskmenu,
+          "S3.4-07 'Move earlier' requires pinned AND not-first "
+          "(an unpinned row reports launcherPos -1 and must never move)")
+    check("visible: menu.pinned && menu.launcherPos < menu.pinnedCount - 1"
+          in taskmenu,
+          "S3.4-07 'Move later' requires pinned AND not-last (the raw "
+          "comparison alone would be true for the -1 of unpinned rows)")
+    check("tasksModel.launcherList.length" in taskmenu,
+          "S3.4-07 the pinned-section size derives from launcherList "
+          "(one entry per pinned launcher, running or not)")
+    check("makeModelIndex(i)" in taskmenu
+          and "makeModelIndex(newPos)" in taskmenu,
+          "S3.4-07 rows are re-resolved at action time through "
+          "makeModelIndex (no stored rows)")
+    check(re.search(r"makeModelIndex\([^)]*,", taskmenu) is None,
+          "S3.4-07 no child-row enumeration in the menu (grouped-window "
+          "lists are S3.5)")
+    check(re.search(r"launcherPosition\(launcherUrlWithoutIcon\);\s*\n"
+                    r"\s*if \(pos === -1\)", taskmenu) is not None,
+          "S3.4-07 the action-time re-read aborts safely if the app was "
+          "unpinned while the menu was open")
+
+# S3.4-08: nothing beyond the S3.4 scope — no S3.5 functionality
+# (per-window entries, close, child-window menus), no excluded gestures,
+# no timers — in the menu or the host.
+menu_bans34 = ("requestActivate", "requestNewInstance",
+               "requestToggleMinimized", "requestClose",
+               "requestToggleMaximized", "requestVirtualDesktops",
+               "requestToggleGrouping", "requestPublishDelegateGeometry",
+               "WheelHandler", "DragHandler", "HoverHandler", "MouseArea",
+               "MouseHandler", "ToolTipArea", "ChildCount", "childRow",
+               "rowCount(", "Timer", "New Window", "DelegateModel")
+for token in menu_bans34:
+    check(token not in taskmenu,
+          f"S3.4-08 no '{token}' in TaskContextMenu.qml (outside the "
+          "S3.4 menu scope)")
+host_bans34 = ("onWheel", "WheelHandler", "DragHandler", "HoverHandler",
+               "MouseArea", "MouseHandler", "ToolTipArea", "requestClose",
+               "requestToggleMaximized", "requestVirtualDesktops",
+               "requestToggleGrouping", "requestAddLauncher(",
+               "requestRemoveLauncher(", "syncLaunchers(", "tasksModel.move(")
+for token in host_bans34:
+    check(token not in s3qml,
+          f"S3.4-08 no '{token}' in main.qml (the launcher operations live "
+          "in the menu component; nothing beyond the S3.4 surface)")
+
+# S3.4-09: persistence is reused, never duplicated — the S3.1 sync stays
+# the ONLY writer, and neither file adds a second representation of the
+# launcher list, a config key, or a manual config write.
+if taskmenu:
+    check("pinnedLaunchers" not in taskmenu
+          and "writeConfig" not in taskmenu,
+          "S3.4-09 the menu writes no configuration (persistence flows "
+          "only through launcherList → the S3.1 sync)")
+    check("launcherList =" not in taskmenu,
+          "S3.4-09 the menu never assigns launcherList (reads only)")
+if s3qml:
+    check(s3qml.count("onLauncherListChanged") == 1
+          and s3qml.count("function onPinnedLaunchersChanged()") == 1,
+          "S3.4-09 exactly the two pre-existing S3.1 sync handlers "
+          "(no duplicate synchronization)")
+
+# S3.4-10: the runtime kit README carries the manual matrix (the
+# S1/S2/S3.1/S3.2/S3.3 kit convention: statuses, safety, exact commands,
+# rollback, rows mapped 1:1 to the stage brief's runtime checks).
+s34_readme_path = ROOT / "tests" / "s3.4" / "README.md"
+if s34_readme_path.is_file():
+    r34 = read(s34_readme_path)
+    for marker in ("R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8",
+                   "R9", "R10", "R11", "R12", "R13", "R14", "R15",
+                   "R16", "R17", "R18",
+                   "NOT TESTED", "USER CONFIRMATION", "kpackagetool6",
+                   "s3.1-seed-pinned.sh", "s3.1-verify-pinned.sh"):
+        check(marker in r34, f"S3.4-10 tests/s3.4/README.md contains '{marker}'")
+
+# S3.4-11: S3.4_REPORT.md carries the stage contract (A–I per the S3.4
+# brief § 12), the verified-API citations for every used TasksModel
+# method, and one of the four verdicts.
+s34_report_path = ROOT / "S3.4_REPORT.md"
+if s34_report_path.is_file():
+    rep34 = read(s34_report_path)
+    for marker in ("A. Summary", "B. Menu behavior",
+                   "C. Pinning and unpinning", "D. Reordering",
+                   "E. Persistence", "F. Files changed", "G. Tests",
+                   "H. Known limitations", "I. Git status",
+                   "NOT TESTED", "USER CONFIRMATION", "launcherPosition"):
+        check(marker in rep34, f"S3.4-11 S3.4_REPORT.md contains '{marker}'")
+    for cite in ("tasksmodel.h:694", "tasksmodel.h:707", "tasksmodel.h:756",
+                 "tasksmodel.h:972", "tasksmodel.h:981"):
+        check(cite in rep34,
+              f"S3.4-11 S3.4_REPORT.md cites the verified API '{cite}'")
+    check(re.search(r"S3\.4 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
+                    rep34) is not None,
+          "S3.4-11 S3.4_REPORT.md states one of the four verdicts")
 
 # ---------------------------------------------------------------- summary
 print()
