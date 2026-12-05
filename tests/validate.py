@@ -1035,16 +1035,31 @@ if taskicon:
     check(re.search(r"active:\s*icon\.isStartup", taskicon) is not None,
           "S3.2-05 the startup Loader is active only while isStartup")
 
-# S3.2-06: no out-of-scope interaction (S3.3+) — the tiles are purely
-# visual in this stage; no handler may imply unimplemented features
-# (launching, activation, menus, pin UI, reordering, DnD, previews).
+# S3.2-06: no out-of-scope interaction — the tiles were purely visual
+# in S3.2; no handler may imply unimplemented features (launching,
+# activation, menus, pin UI, reordering, DnD, previews).
+#
+# S3.3 AMENDMENT (2026-12-05): stage S3.3 deliberately added mouse
+# interaction to the HOST DELEGATE (main.qml) — the two TapHandlers
+# and the activation/new-instance request tokens there are now the
+# S3.3 contract, pinned exactly by the new S3.3-03…S3.3-10 section
+# below (which enforces a stricter, precise surface for main.qml than
+# this blanket ban ever did: exactly two TapHandlers, an allow-list of
+# three request methods, no excluded gestures). The rule here keeps
+# holding — unchanged and unweakened — for every OTHER panel UI file:
+# TaskIcon.qml remains the purely visual leaf of the S3.2 contract,
+# and no UI file may imply features beyond S3.3.
 for f in sorted(PANEL_UI_DIR.glob("*.qml")):
+    if f.name == "main.qml":
+        continue   # governed by S3.3-03…S3.3-10 since S3.3 (see above)
     src32 = read(f)
     check(re.search(r"(TapHandler|HoverHandler|WheelHandler|MouseArea|MouseHandler)",
                     src32) is None,
-          f"S3.2-06 no interaction handlers in {f.name} (S3.3)")
+          f"S3.2-06 no interaction handlers in {f.name} "
+          "(leaf components stay visual)")
     check(re.search(r"onClicked|onPressed|onTapped|onWheel", src32) is None,
-          f"S3.2-06 no click/press/wheel handlers in {f.name} (S3.3)")
+          f"S3.2-06 no click/press/wheel handlers in {f.name} "
+          "(leaf components stay visual)")
     for token in ("requestActivate", "requestNewInstance",
                   "requestAddLauncher", "requestRemoveLauncher",
                   "makeModelIndex", "ContextMenu", "ToolTipArea"):
@@ -1115,6 +1130,244 @@ if s32_report_path.is_file():
     check(re.search(r"S3\.2 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
                     rep32) is not None,
           "S3.2-11 S3.2_REPORT.md states one of the four verdicts")
+
+# ---------------------------------------------------------------- S3.3 (launching & window interaction)
+# Structural contract of stage S3.3: functional mouse interaction on
+# the S3.2 delegate (S3.3 brief § 5–§ 9; plan § 9.3, § 14/S3.3). The
+# host delegate in main.qml owns exactly two TapHandlers — left =
+# activate/launch dispatcher, middle = new instance — and forwards
+# its CURRENT row plus live model data to the ported upstream
+# dispatcher in contents/code/TaskTools.js, which derives every model
+# index at click time through the verified tasksModel.makeModelIndex()
+# and drives only the single TasksModel's native request methods
+# (requestActivate, requestNewInstance, requestToggleMinimized —
+# tasksmodel.h:765/773/819, all Q_INVOKABLE). TaskIcon.qml stays the
+# byte-unchanged visual leaf (S3.2); no menus (S3.4), no wheel, no
+# drag-and-drop, no reordering, no second model, no timers.
+tasktools_path = PANEL_PACKAGE / "contents" / "code" / "TaskTools.js"
+tasktools = read(tasktools_path) if tasktools_path.is_file() else ""
+
+S33_REQUIRED = [
+    "panel/org.aerodock.panel/contents/code/TaskTools.js",
+    "tests/s3.3/README.md",
+    "S3.3_REPORT.md",
+]
+for rel in S33_REQUIRED:
+    check((ROOT / rel).is_file(), f"S3.3-01 required file: {rel}")
+
+# S3.3-02: TaskTools.js is the ported upstream subset — a .pragma
+# library (no ids, collaborators passed in), the verified taskmanager
+# import (role enum values for the data() invocable), balanced braces,
+# and NONE of the deliberately-unported upstream features (wheel
+# cycling, group popups/dialogs, tooltip plumbing, delegate-geometry
+# publishing, timers).
+if tasktools:
+    check("SPDX-License-Identifier" in tasktools,
+          "S3.3-02 TaskTools.js has SPDX header")
+    check(".pragma library" in tasktools,
+          "S3.3-02 TaskTools.js is a .pragma library (stateless JS)")
+    check(".import org.kde.taskmanager as TaskManager" in tasktools,
+          "S3.3-02 TaskTools.js imports the taskmanager namespace (role enums)")
+    check(tasktools.count("{") == tasktools.count("}"),
+          "S3.3-02 TaskTools.js braces balanced",
+          f"{tasktools.count('{')} vs {tasktools.count('}')}")
+    for token in ("activateNextPrevTask", "createGroupDialog",
+                  "showToolTip", "requestPublishDelegateGeometry",
+                  "Timer", "setInterval"):
+        check(token not in tasktools,
+              f"S3.3-02 TaskTools.js does not port '{token}' (out of S3.3 scope)")
+
+
+def qml_blocks(src: str, opener: str) -> list[str]:
+    """Brace-balanced blocks for each `opener {` occurrence (comment
+    mentions of the opener without a following brace are skipped)."""
+    blocks = []
+    pos = 0
+    pat = re.compile(re.escape(opener) + r"\s*\{")
+    while True:
+        m = pat.search(src, pos)
+        if not m:
+            return blocks
+        i = m.end() - 1  # position of the "{" the pattern ended on
+        depth = 0
+        for j in range(i, len(src)):
+            if src[j] == "{":
+                depth += 1
+            elif src[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    blocks.append(src[i:j + 1])
+                    pos = j + 1
+                    break
+        else:
+            return blocks
+
+
+# S3.3-03: the interaction surface of the host delegate — exactly the
+# upstream TapHandler form (plasma-desktop Task.qml:420-449): one
+# left-button handler forwarding to TaskTools.activateTask, one
+# middle-button handler forwarding to TaskTools.requestNewInstance,
+# the TaskTools.js import, the delegate id and the live row
+# (`required property int index`) the handlers read at click time.
+if s3qml:
+    check(re.search(r'import\s+"\.\./code/TaskTools\.js"\s+as\s+TaskTools',
+                    s3qml) is not None,
+          "S3.3-03 main.qml imports the ported TaskTools dispatcher")
+    check("required property int index" in s3qml,
+          "S3.3-03 the delegate exposes its live row (required property int index)")
+    check(re.search(r"id:\s*taskDelegate", s3qml) is not None,
+          "S3.3-03 the delegate carries the id the handlers read from")
+    handlers33 = qml_blocks(s3qml, "TapHandler")
+    check(len(handlers33) == 2,
+          "S3.3-03 exactly two TapHandlers in the delegate (left + middle)",
+          f"found {len(handlers33)}")
+    if len(handlers33) == 2:
+        left33, middle33 = handlers33
+        check("Qt.LeftButton" in left33
+              and "TaskTools.activateTask(" in left33,
+              "S3.3-03 the left TapHandler dispatches TaskTools.activateTask")
+        check("TaskTools.requestNewInstance(" not in left33,
+              "S3.3-03 the left TapHandler never requests a new instance "
+              "(Shift is routed inside the dispatcher, with an early return)")
+        check("Qt.MiddleButton" in middle33
+              and "TaskTools.requestNewInstance(" in middle33,
+              "S3.3-03 the middle TapHandler dispatches TaskTools.requestNewInstance")
+        check("TaskTools.activateTask(" not in middle33,
+              "S3.3-03 the middle TapHandler never runs the activation path")
+
+# S3.3-04: the click-time index rule (brief § 5.1) — every model index
+# is derived at interaction time inside the dispatcher through the
+# verified tasksModel.makeModelIndex(row[, childRow]) (tasksmodel.h:994,
+# Q_INVOKABLE); nothing caches a QModelIndex or stores a row for
+# later use anywhere in the panel UI or the dispatcher.
+if tasktools:
+    check("tasksModel.makeModelIndex(row)" in tasktools,
+          "S3.3-04 top-level indexes come from makeModelIndex(row) at click time")
+    check("makeModelIndex(row, i)" in tasktools,
+          "S3.3-04 grouped children come from makeModelIndex(row, childRow)")
+    check("tasksModel.rowCount(parentIndex)" in tasktools,
+          "S3.3-04 the group branch enumerates children through the "
+          "invokable rowCount (tasksmodel.h:114)")
+for f in sorted(PANEL_UI_DIR.glob("*.qml")) + [tasktools_path]:
+    if not f.is_file():
+        continue
+    src = read(f)
+    check(re.search(r"QPersistentModelIndex|makePersistentModelIndex", src) is None,
+          f"S3.3-04 no persistent/cached model index in {f.name}")
+    check(re.search(r"property\s+\S+\s+"
+                    r"(modelIndex|currentIndex|cachedIndex|storedIndex|lastIndex)\s*:",
+                    src) is None,
+          f"S3.3-04 no cached index property in {f.name} "
+          "(live delegate data only)")
+
+# S3.3-05: only the three verified native request methods drive the
+# model (tasksmodel.h:765/773/819 — all Q_INVOKABLE, all used by the
+# upstream TaskTools.js), and the group roles are read through the
+# data() invocable with the taskmanager role enums (exactly how the
+# upstream dispatcher reads child state).
+requests33 = set(re.findall(r"tasksModel\.(request\w+)\(", tasktools)) \
+    | set(re.findall(r"tasksModel\.(request\w+)\(", s3qml))
+check(requests33 == {"requestActivate", "requestNewInstance",
+                      "requestToggleMinimized"},
+      "S3.3-05 the interaction drives exactly requestActivate / "
+      "requestNewInstance / requestToggleMinimized",
+      str(sorted(requests33)))
+for role in ("IsActive", "LastActivated", "StackingOrder"):
+    check(f"TaskManager.AbstractTasksModel.{role}" in tasktools,
+          f"S3.3-05 the dispatcher reads the verified role {role} "
+          "through the data() invocable")
+
+# S3.3-06: gesture separation — middle click has its own handler, and
+# Shift+left click is detected from the click modifiers inside the
+# dispatcher with an early return, so one gesture can never run both
+# the new-instance and the activation path (upstream TaskTools.js:
+# 120-123).
+if tasktools:
+    check(re.search(r"modifiers\s*&\s*Qt\.ShiftModifier\)\s*\{\s*"
+                    r"requestNewInstance\(row, tasksModel\);\s*return;",
+                    tasktools) is not None,
+          "S3.3-06 Shift + left click routes to the new-instance request "
+          "and returns early (never also an activation)")
+
+# S3.3-07: the verified per-row semantics (plan § 9.3, ported from the
+# verified TaskTools.js): startup = no duplicate launch; group = cycle
+# with wrap / most-recently-used child; minimized = restore + activate;
+# active = minimize; everything else = activate (which launches a
+# pinned launcher natively).
+if tasktools:
+    check(re.search(r"model\.IsStartup\)\s*\{\s*return;", tasktools) is not None,
+          "S3.3-07 startup rows are a no-op (no duplicate launch while starting)")
+    check(re.search(r"model\.IsGroupParent\)\s*\{", tasktools) is not None,
+          "S3.3-07 grouped rows take the group branch (a group is never "
+          "treated as an ordinary launcher)")
+    check("childTaskList[nextTask]" in tasktools
+          and "nextTask >= childTaskList.length" in tasktools,
+          "S3.3-07 a group with an active child cycles to the next child (wrap)")
+    check("TaskManager.AbstractTasksModel.LastActivated" in tasktools
+          and "TaskManager.AbstractTasksModel.StackingOrder" in tasktools,
+          "S3.3-07 a group without an active child activates the most "
+          "recently used child (LastActivated, StackingOrder fallback)")
+    check(re.search(r"model\.IsMinimized\)\s*\{\s*"
+                    r"tasksModel\.requestToggleMinimized\(index\);\s*"
+                    r"tasksModel\.requestActivate\(index\);\s*return;",
+                    tasktools) is not None,
+          "S3.3-07 a minimized window is restored (toggle) and then activated")
+    check(re.search(r"model\.IsActive\)\s*\{\s*"
+                    r"tasksModel\.requestToggleMinimized\(index\);\s*return;",
+                    tasktools) is not None,
+          "S3.3-07 clicking the already-active window minimizes it")
+    check(re.search(r"requestToggleMinimized\(index\);\s*return;\s*\}[\s\S]*?"
+                    r"tasksModel\.requestActivate\(index\);",
+                    tasktools) is not None,
+          "S3.3-07 every other row falls through to a plain activation "
+          "(raises an inactive window; launches a pinned launcher)")
+    check("tasksModel.requestNewInstance(tasksModel.makeModelIndex(row));"
+          in tasktools,
+          "S3.3-07 the new-instance request resolves its index at click time")
+
+# S3.3-08: nothing beyond the S3.3 gesture surface in ANY panel file —
+# no right-click menu, no wheel, no drag-and-drop, no reordering, no
+# window close, no pin/unpin, no further window-state requests (these
+# belong to S3.4+ or are excluded by the brief § 6.6/§ 9).
+for f in sorted(PANEL_UI_DIR.glob("*.qml")) + [tasktools_path]:
+    if not f.is_file():
+        continue
+    src = read(f)
+    for token in ("Qt.RightButton", "onWheel", "WheelHandler",
+                  "DragHandler", "HoverHandler", "MouseArea",
+                  "MouseHandler", "ContextMenu", "ToolTipArea",
+                  "requestClose", "requestAddLauncher",
+                  "requestRemoveLauncher", "requestToggleMaximized",
+                  "requestVirtualDesktops", "requestToggleGrouping",
+                  "syncLaunchers", "tasksModel.move("):
+        check(token not in src,
+              f"S3.3-08 no '{token}' in {f.name} (outside the S3.3 scope)")
+
+# S3.3-09: the runtime kit README carries the manual matrix (the
+# S1/S2/S3.1/S3.2 kit convention: statuses, safety, exact commands,
+# rollback, rows mapped 1:1 to the stage brief's runtime checks).
+s33_readme_path = ROOT / "tests" / "s3.3" / "README.md"
+if s33_readme_path.is_file():
+    r33 = read(s33_readme_path)
+    for marker in ("R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8",
+                   "R9", "R10", "R11", "R12", "R13", "R14", "R15",
+                   "NOT TESTED", "USER CONFIRMATION", "kpackagetool6"):
+        check(marker in r33, f"S3.3-09 tests/s3.3/README.md contains '{marker}'")
+
+# S3.3-10: S3.3_REPORT.md carries the stage contract (A–H per the
+# stage brief, plus the performance discipline section) and one of
+# the four verdicts.
+s33_report_path = ROOT / "S3.3_REPORT.md"
+if s33_report_path.is_file():
+    rep33 = read(s33_report_path)
+    for marker in ("A. Summary", "B. Interaction behavior", "C. API usage",
+                   "D. Index handling", "E. Files changed", "F. Tests",
+                   "G. Known limitations", "H. Git status",
+                   "NOT TESTED", "USER CONFIRMATION"):
+        check(marker in rep33, f"S3.3-10 S3.3_REPORT.md contains '{marker}'")
+    check(re.search(r"S3\.3 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
+                    rep33) is not None,
+          "S3.3-10 S3.3_REPORT.md states one of the four verdicts")
 
 # ---------------------------------------------------------------- summary
 print()

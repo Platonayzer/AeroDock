@@ -16,8 +16,19 @@
     indicators (running dot, active highlight, minimized dimming,
     attention bar, group badge, lazy startup spinner). TaskIcon is a
     pure leaf: the delegate below extracts the model roles and passes
-    plain properties in; interaction (clicks, menus, tooltips, drag)
-    is S3.3+ and deliberately absent.
+    plain properties in.
+    Interaction: stage S3.3 — the delegate below owns the mouse
+    interaction. Two TapHandlers forward the delegate's CURRENT row
+    and its live model data to the ported upstream dispatcher
+    (contents/code/TaskTools.js), which derives every model index at
+    click time through tasksModel.makeModelIndex() and drives only
+    the model's native request methods: left click launches a
+    pinned launcher, activates an inactive or minimized window,
+    minimizes the active window, and cycles or most-recently-used
+    activates grouped windows; middle click and Shift+left click
+    request a new application instance. TaskIcon.qml itself stays the
+    pure visual leaf of S3.2 (byte-untouched); context menus, the
+    wheel, drag-and-drop, reordering and tooltips remain S3.4+.
 
     The containment keeps the S0 contract (root type ContainmentItem,
     package org.aerodock.panel, type Panel) and the S2 geometry model:
@@ -47,6 +58,9 @@
         the placeholder tile VISUALS with the real TaskIcon delegate:
         still one tile per model row, now rendering the row's themed
         application icon and state indicators (see TaskIcon.qml).
+        Stage S3.3 then made those tiles interactive (launching,
+        window activation, new-instance gestures — the TapHandlers in
+        the delegate).
 
     S3.1 model contract (S3_IMPLEMENTATION_PLAN § 6.2, § 8, § 10.6):
 
@@ -93,6 +107,12 @@ import org.kde.plasma.plasmoid
 // Plasma 6.8 task manager applet (plasma-desktop
 // applets/taskmanager/qml/main.qml:20).
 import org.kde.taskmanager as TaskManager
+
+// S3.3: the ported upstream interaction dispatcher (the same relative
+// import the plasma-desktop task manager uses for its TaskTools.js):
+// activateTask (left click) and requestNewInstance (middle click,
+// Shift+left click).
+import "../code/TaskTools.js" as TaskTools
 
 ContainmentItem {
     id: root
@@ -292,7 +312,7 @@ ContainmentItem {
             // model attached imperatively in tasksModel.Component.onCompleted
             // (AFTER the persisted launcher list is applied — see there).
 
-            // ---- S3.2: the real delegate ------------------------------------
+            // ---- S3.2/S3.3: the real delegate ---------------------------------
             // Model-role extraction happens HERE, at the delegate site: the
             // row's verified roles are read once and passed into TaskIcon as
             // plain properties — the component itself stays free of model
@@ -300,8 +320,16 @@ ContainmentItem {
             // untouched: the delegate keeps the adaptive tileEdge, so the
             // row implicit width — and with it the panel length — follows
             // the real task count.
+            //
+            // S3.3: the interaction is owned HERE too (the delegate, not
+            // the leaf): the two TapHandlers below forward this delegate's
+            // CURRENT row, its live model data and the click modifiers to
+            // the ported upstream dispatcher in TaskTools.js.
             delegate: TaskIcon {
+                id: taskDelegate
+
                 required property var model
+                required property int index
 
                 width: root.tileEdge
                 height: root.tileEdge
@@ -317,6 +345,39 @@ ContainmentItem {
                 isDemandingAttention: model.IsDemandingAttention
                 isGroupParent: model.IsGroupParent
                 childCount: model.ChildCount
+
+                // ---- S3.3: left-click interaction ----------------------------
+                // The exact TapHandler form of the upstream delegate
+                // (plasma-desktop Task.qml:420-431): the handler owns
+                // nothing — it forwards the delegate's live row, its live
+                // model data and the click modifiers to the dispatcher,
+                // which resolves every model index synchronously at click
+                // time (no cached rows, no stored indexes — the TasksModel
+                // re-sorts and re-groups dynamically). Shift+left click is
+                // routed inside the dispatcher to the new-instance request,
+                // with an early return, so one gesture can never trigger
+                // both paths.
+                TapHandler {
+                    acceptedButtons: Qt.LeftButton
+                    onTapped: (eventPoint, button) => {
+                        TaskTools.activateTask(taskDelegate.index,
+                                                taskDelegate.model,
+                                                point.modifiers,
+                                                tasksModel);
+                    }
+                }
+
+                // ---- S3.3: middle-click new instance -------------------------
+                // A separate handler, so the two gestures can never trigger
+                // each other (upstream Task.qml:433-449; the default
+                // middleClickAction is NewInstance — main.xml:109-120).
+                TapHandler {
+                    acceptedButtons: Qt.MiddleButton
+                    onTapped: (eventPoint, button) => {
+                        TaskTools.requestNewInstance(taskDelegate.index,
+                                                     tasksModel);
+                    }
+                }
             }
         }
 
