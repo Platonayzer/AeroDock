@@ -2087,6 +2087,364 @@ if s35_report_path.is_file():
                     rep35) is not None,
           "S3.5-13 S3.5_REPORT.md states one of the four verdicts")
 
+# ======================================================================
+# S3.6 — Integration testing, validation & performance optimization
+# (the S3 closing stage). Cross-file INTEGRATION checks over the
+# complete S3 implementation: the whole panel package scanned as one
+# application, the QML↔dispatcher call graph, the role-mapping
+# allow-lists, the menu lifecycle wiring, the S2 geometry regression
+# pins, the persistence wiring, and the S3.6 kit + report contracts.
+#
+# Everything here stays STATIC and deterministic (the project
+# convention: this validator is pure Python). The stage's BEHAVIORAL
+# tests (the dispatcher exercised against a mock TasksModel, Node >=
+# 18) are executed separately via tests/s3.6/run-behavior-tests.sh —
+# their run result is recorded in S3.6_REPORT.md § G, not asserted
+# here, so the validator never depends on a Node installation.
+# ======================================================================
+
+def _strip_qmljs(text: str) -> str:
+    """Comment- and string-stripped view of a QML/JS source, for
+    token scans: // and /* */ comments removed, the contents of
+    '...'/"..."/`...` literals emptied (the quotes kept, so word
+    boundaries stay intact). Sufficient for the identifier scans below;
+    the panel sources use no regex literals."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        two = text[i:i + 2]
+        if two == "//":
+            j = text.find("\n", i)
+            i = n if j == -1 else j
+        elif two == "/*":
+            j = text.find("*/", i + 2)
+            i = n if j == -1 else j + 2
+        elif text[i] in "\"'`":
+            q = text[i]
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == q:
+                    i += 1
+                    break
+                i += 1
+            out.append(q + q)
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+S36_REQUIRED = [
+    "panel/org.aerodock.panel/contents/ui/main.qml",
+    "panel/org.aerodock.panel/contents/ui/TaskIcon.qml",
+    "panel/org.aerodock.panel/contents/ui/TaskContextMenu.qml",
+    "panel/org.aerodock.panel/contents/code/TaskTools.js",
+    "tests/s3.6/README.md",
+    "tests/s3.6/tasktools-tests.mjs",
+    "tests/s3.6/run-behavior-tests.sh",
+    "S3.6_REPORT.md",
+    "S3_FINAL_REPORT.md",
+]
+
+# S3.6-01: the integrated S3 application and the S3.6 kit + reports are
+# all present (the audit baseline: the checks below only mean
+# something over the complete feature set).
+for rel in S36_REQUIRED:
+    check((ROOT / rel).is_file(), f"S3.6-01 required file: {rel}")
+
+_s36_all_present = all((ROOT / rel).is_file() for rel in S36_REQUIRED)
+if _s36_all_present:
+    s36_main = _strip_qmljs(read(PANEL_MAIN_QML))
+    s36_icon = _strip_qmljs(read(taskicon_path))
+    s36_menu = _strip_qmljs(read(taskmenu_path))
+    s36_tools = _strip_qmljs(read(tasktools_path))
+    s36_panel = {"main.qml": s36_main, "TaskIcon.qml": s36_icon,
+                 "TaskContextMenu.qml": s36_menu, "TaskTools.js": s36_tools}
+
+    # S3.6-02: the single-model architecture over the WHOLE package —
+    # exactly one TasksModel instantiation in total, no internal
+    # libtaskmanager types, no proxy/model/view machinery, no
+    # Instantiator/WorkerScript anywhere in the panel sources.
+    decls36 = "".join(s36_panel.values()).count("TaskManager.TasksModel {")
+    check(decls36 == 1,
+          "S3.6-02 exactly one TasksModel instantiation across the "
+          "whole panel package", f"found {decls36}")
+    for fname36, src36 in s36_panel.items():
+        for banned36 in ("LauncherTasksModel", "WindowTasksModel",
+                         "TaskFilterProxyModel", "TaskGroupingProxyModel",
+                         "ConcatenateTasksProxyModel",
+                         "FlattenTaskGroupsProxyModel", "DelegateModel",
+                         "ListModel", "ListView", "Instantiator",
+                         "WorkerScript"):
+            check(banned36 not in src36,
+                  f"S3.6-02 no '{banned36}' in {fname36} "
+                  "(single-model architecture)")
+
+    # S3.6-03: the interaction surface as an INTEGRATION contract —
+    # exactly three TapHandlers in the host delegate, one per mouse
+    # button, each dispatching exactly one entry point (left → the
+    # dispatcher's activateTask, middle → requestNewInstance, right →
+    # the host's openTaskContextMenu; no cross-dispatch).
+    handlers36 = qml_blocks(s3qml, "TapHandler")
+    buttons36 = {b: 0 for b in ("Qt.LeftButton", "Qt.MiddleButton",
+                                "Qt.RightButton")}
+    dispatch36 = {"Qt.LeftButton": "TaskTools.activateTask",
+                  "Qt.MiddleButton": "TaskTools.requestNewInstance",
+                  "Qt.RightButton": "openTaskContextMenu"}
+    if check(len(handlers36) == 3,
+             "S3.6-03 exactly three TapHandlers in the host delegate",
+             f"found {len(handlers36)}"):
+        for h in handlers36:
+            for b in buttons36:
+                if b in h:
+                    buttons36[b] += 1
+                    fn36 = dispatch36[b].rsplit(".", 1)[-1]
+                    check(f"{fn36}(" in h,
+                          f"S3.6-03 the {b.rsplit('.', 1)[-1]} handler "
+                          f"dispatches only {fn36}")
+                    others36 = [f for f in dispatch36.values()
+                                if f.rsplit(".", 1)[-1] != fn36
+                                and f.rsplit(".", 1)[-1] + "(" in h]
+                    check(not others36,
+                          f"S3.6-03 the {b.rsplit('.', 1)[-1]} handler "
+                          "dispatches nothing else",
+                          str(others36))
+        for b, cnt36 in buttons36.items():
+            check(cnt36 == 1,
+                  f"S3.6-03 exactly one {b} handler",
+                  f"found {cnt36}")
+
+    # S3.6-04: model role mapping — every model role READ anywhere in
+    # the host is part of the verified role surface (the enum keys are
+    # the QML role names, abstracttasksmodel.cpp:20-31; display and
+    # decoration are the Qt roles the task models serve). The menu
+    # reads roles only through the data() invocable's enum (atm.*); the
+    # dispatcher only through AbstractTasksModel.*.
+    roles36 = sorted(set(re.findall(r"\bmodel\.([A-Za-z]+)", s36_main)))
+    allowed36 = {"AppName", "ChildCount", "IsActive",
+                 "IsDemandingAttention", "IsGroupParent", "IsLauncher",
+                 "IsMinimized", "IsStartup", "IsWindow", "LauncherUrl",
+                 "LauncherUrlWithoutIcon", "decoration", "display"}
+    bad_roles36 = [r for r in roles36 if r not in allowed36]
+    check(not bad_roles36,
+          "S3.6-04 every model.<role> read in main.qml is a verified "
+          "role", str(bad_roles36))
+    atm_tools36 = sorted(set(re.findall(
+        r"AbstractTasksModel\.([A-Za-z]+)", s36_tools)))
+    allowed_tools36 = {"IsActive", "IsClosable", "IsGroupParent",
+                       "IsMinimized", "LastActivated", "StackingOrder",
+                       "WinIdList"}
+    check(set(atm_tools36) <= allowed_tools36,
+          "S3.6-04 every AbstractTasksModel role in TaskTools.js is "
+          "verified", str(sorted(set(atm_tools36) - allowed_tools36)))
+    atm_menu36 = sorted(set(re.findall(r"AbstractTasksModel\.([A-Za-z]+)",
+                                      s36_menu))
+                        | set(re.findall(r"\batm\.([A-Za-z]+)", s36_menu)))
+    check(set(atm_menu36) <= {"LauncherUrlWithoutIcon"},
+          "S3.6-04 the menu reads roles only through the verified "
+          "data() enum", str(atm_menu36))
+
+    # S3.6-05: the QML↔dispatcher call graph — every TaskTools.<fn>
+    # called from QML exists in the dispatcher, and every dispatcher
+    # function is reachable (called from QML or called inside the
+    # dispatcher itself): no dead functions, no undefined references.
+    called_from_qml36 = set(re.findall(
+        r"\bTaskTools\.([a-zA-Z]+)", s36_main + s36_menu)) - {"js"}
+    defined36 = set(re.findall(r"^function ([a-zA-Z]+)", s36_tools,
+                               re.M))
+    check(called_from_qml36 <= defined36,
+          "S3.6-05 every TaskTools function used in QML is defined in "
+          "the dispatcher", str(sorted(called_from_qml36 - defined36)))
+    dead36 = [f for f in defined36
+              if f not in called_from_qml36
+              and not re.search(rf"\b{f}\(", s36_tools.replace(
+                  f"function {f}(", "function DEFINED(", 1))]
+    check(not dead36,
+          "S3.6-05 every dispatcher function is reachable (QML or "
+          "internal call)", str(dead36))
+    # the native request surface of the whole S3 implementation is
+    # exactly the six verified methods — nothing else drives the model
+    requests36 = sorted(set(re.findall(
+        r"\b(?:tasksModel|menu\.tasksModel)\.(request[A-Za-z]+)",
+        s36_main + s36_menu + s36_tools)))
+    check(requests36 == ["requestActivate", "requestAddLauncher",
+                          "requestClose", "requestNewInstance",
+                          "requestRemoveLauncher",
+                          "requestToggleMinimized"],
+          "S3.6-05 the whole implementation drives the model through "
+          "exactly the six verified request methods", str(requests36))
+
+    # S3.6-06: the menu lifecycle as wired across BOTH files — created
+    # lazily by the host from exactly one Component, opened with
+    # openRelative(), destroying itself on Status.Closed; the menu
+    # builds its dynamic entries only through Qt.createQmlObject
+    # (parented to the menu); the visual leaf stays menu-free.
+    check("taskMenuComponent.createObject(" in s36_main
+          and ".openRelative()" in s36_main
+          and len(re.findall(r"\bComponent \{", s36_main)) == 1,
+          "S3.6-06 the host creates exactly one lazy menu Component "
+          "(createObject + openRelative)")
+    check("onStatusChanged" in s36_menu
+          and "PlasmaExtras.Menu.Closed" in s36_menu
+          and "menu.destroy();" in s36_menu,
+          "S3.6-06 the menu destroys itself on Status.Closed")
+    check("Qt.createQmlObject(" in s36_menu
+          and "createObject(" not in s36_menu,
+          "S3.6-06 the menu's dynamic entries are created only through "
+          "Qt.createQmlObject")
+    check("TaskContextMenu" not in s36_icon and "menu" not in s36_icon,
+          "S3.6-06 the visual leaf (TaskIcon.qml) carries no menu")
+    check("Component.onCompleted: {\n        buildWindowSection();"
+          in read(taskmenu_path),
+          "S3.6-06 the dynamic window section is built once, at "
+          "menu-open time")
+
+    # S3.6-07: group-child index handling — makeModelIndex call sites
+    # live ONLY in the dispatcher (plus the byte-preserved two S3.4
+    # reorder sites in the menu); no QML file resolves an index itself
+    # and no file stores one.
+    menu_idx36 = len(re.findall(r"makeModelIndex\(", s36_menu))
+    main_idx36 = len(re.findall(r"makeModelIndex\(", s36_main))
+    check(menu_idx36 == 2 and main_idx36 == 0,
+          "S3.6-07 index resolution stays in the dispatcher (menu: the "
+          "two S3.4 reorder sites; host: none)",
+          f"menu {menu_idx36}, host {main_idx36}")
+    for fname36, src36 in s36_panel.items():
+        check("QPersistentModelIndex" not in src36
+              and not re.search(r"property\s+var\s+\w*[Ii]ndex", src36),
+              f"S3.6-07 no stored model index in {fname36}")
+
+    # S3.6-08: the accepted S2 geometry regression pins (the S2 chain
+    # with model-driven content — the same checks the S2 kit verified
+    # on target, now over the integrated S3 sources).
+    check("width: root.tileEdge" in s36_main
+          and "height: root.tileEdge" in s36_main,
+          "S3.6-08 the delegate is sized by the adaptive tileEdge")
+    check("dockRow.implicitWidth + 2 * internalMargin" in s36_main,
+          "S3.6-08 the panel length is content-driven (the S2 chain)")
+    check("Layout.fillWidth: false" in s36_main
+          and "Layout.fillHeight: false" in s36_main,
+          "S3.6-08 fillWidth/fillHeight stay explicitly false")
+    check("NoBackground" in s36_main,
+          "S3.6-08 the system panel background stays disabled")
+    check("Math.max(8, Math.min(iconSize, available))" in s36_main,
+          "S3.6-08 the adaptive tileEdge clamp (8..iconSize) is intact")
+    check("visible: tasksModel.count === 0" in s36_main,
+          "S3.6-08 the empty-state hint binds the model count")
+    check("anchors.centerIn: parent" in s36_main,
+          "S3.6-08 the dock content stays centered")
+
+    # S3.6-09: the performance architecture over the WHOLE package —
+    # zero Timers, zero interval bindings, zero polling/looping
+    # constructs, zero network or background-process machinery in any
+    # panel source (the static side of the § 7 audit; the runtime side
+    # is the kit's measurement procedure).
+    for fname36, src36 in s36_panel.items():
+        check(not re.search(r"\bTimer\b", src36),
+              f"S3.6-09 no Timer element in {fname36}")
+        check("setInterval" not in src36 and "setTimeout" not in src36,
+              f"S3.6-09 no JS interval/timeout in {fname36}")
+        check("interval:" not in src36,
+              f"S3.6-09 no interval property in {fname36}")
+        for tok36 in ("XMLHttpRequest", "Qt.openUrlExternally",
+                      "execute", "spawn"):
+            check(tok36 not in src36,
+                  f"S3.6-09 no '{tok36}' in {fname36} "
+                  "(no processes/network from the panel)")
+
+    # S3.6-10: the persistence wiring as an integration contract —
+    # exactly one writer per direction, the startup order (the
+    # persisted list applied BEFORE the view is attached), and the
+    # equal-value guard that keeps writes event-proportional.
+    check(len(re.findall(r"onLauncherListChanged", s36_main)) == 1,
+          "S3.6-10 exactly one model→config handler")
+    check(len(re.findall(r"function onPinnedLaunchersChanged", s36_main))
+          == 1, "S3.6-10 exactly one config→model handler")
+    check(len(re.findall(r"writeConfig\(\)", s36_main)) == 1,
+          "S3.6-10 exactly one writeConfig() call (the single writer)")
+    c1_36 = s36_main.find("launcherList = Plasmoid.configuration.pinnedLaunchers;")
+    c2_36 = s36_main.find("dockRepeater.model = tasksModel;")
+    check(c1_36 != -1 and c2_36 != -1 and c1_36 < c2_36,
+          "S3.6-10 the persisted list is applied before the view "
+          "attaches (the churn-control order)")
+    check("JSON.stringify(Plasmoid.configuration.pinnedLaunchers)" in
+          s36_main and "!== JSON.stringify(launcherList)" in s36_main,
+          "S3.6-10 the equal-value guard precedes the config write")
+
+# S3.6-11: the S3.6 runtime kit carries the integration matrix, the
+# geometry regression sweep and the performance procedure — statuses,
+# safety notes and the exact commands (the S1–S3.5 kit convention).
+s36_readme_path = ROOT / "tests" / "s3.6" / "README.md"
+if s36_readme_path.is_file():
+    r36 = read(s36_readme_path)
+    for marker in ("I1", "I2", "I3", "I4", "I5", "I6", "I7", "I8",
+                   "I9", "I10", "I11", "I12", "I13", "I14", "I15",
+                   "G1", "G2", "G3", "G4",
+                   "P1", "P2", "P3", "P4", "P5", "P6",
+                   "NOT TESTED", "USER CONFIRMATION", "kpackagetool6",
+                   "pidstat", "smaps_rollup"):
+        check(marker in r36, f"S3.6-11 tests/s3.6/README.md contains "
+                             f"'{marker}'")
+
+# S3.6-12: the behavioral test kit — the dispatcher scenario families
+# are present, every dispatcher function is under test, and the test
+# file is mechanically well-formed (the behavioral RUN itself is
+# executed via run-behavior-tests.sh and recorded in the report).
+s36_tests_path = ROOT / "tests" / "s3.6" / "tasktools-tests.mjs"
+if s36_tests_path.is_file():
+    t36 = read(s36_tests_path)
+    for marker in ("S3.3 semantics", "S3.3 group", "S3.3 gesture",
+                   "S3.5 snapshot", "S3.5 resolvers", "S3.5 action",
+                   "S3.5 isolation"):
+        check(marker in t36, f"S3.6-12 the behavioral tests cover "
+                             f"'{marker}'")
+    for fn36 in ("activateTask", "requestNewInstance", "contextWindowList",
+                 "windowRowFor", "windowIndexFor", "activateWindow",
+                 "closeWindow", "closeAllWindows", "groupTopTask",
+                 "windowRecordAt"):
+        check(re.search(rf"\b{fn36}: sandbox\.{fn36}", t36) is not None,
+              f"S3.6-12 the behavioral tests bind '{fn36}' from the "
+              "dispatcher under test")
+    stripped36 = _strip_qmljs(t36)
+    check(stripped36.count("{") == stripped36.count("}"),
+          "S3.6-12 tasktools-tests.mjs braces balanced")
+    s36_runner_path = ROOT / "tests" / "s3.6" / "run-behavior-tests.sh"
+    if s36_runner_path.is_file():
+        check("node --test" in read(s36_runner_path),
+              "S3.6-12 the behavioral runner invokes node --test")
+
+# S3.6-13: the S3 closing reports carry their contracts — S3.6_REPORT.md
+# its A–J sections and one of the four verdicts; S3_FINAL_REPORT.md the
+# S3-cycle summary sections; both mark runtime-not-tested items
+# honestly (the project's verdict discipline).
+s36_report_path = ROOT / "S3.6_REPORT.md"
+if s36_report_path.is_file():
+    rep36 = read(s36_report_path)
+    for marker in ("A. Summary", "B. Integration status",
+                   "C. Bugs and fixes", "D. Performance",
+                   "E. QML and stability", "F. Geometry regression",
+                   "G. Test results", "H. Files changed",
+                   "I. Known limitations", "J. Git status",
+                   "NOT TESTED", "USER CONFIRMATION"):
+        check(marker in rep36, f"S3.6-13 S3.6_REPORT.md contains "
+                               f"'{marker}'")
+    check(re.search(r"S3\.6 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
+                    rep36) is not None,
+          "S3.6-13 S3.6_REPORT.md states one of the four verdicts")
+s36_final_path = ROOT / "S3_FINAL_REPORT.md"
+if s36_final_path.is_file():
+    fin36 = read(s36_final_path)
+    for marker in ("Architecture", "Application representation",
+                   "Click and window behavior", "Pinning and launcher "
+                   "ordering", "Context menus", "Grouped-window management",
+                   "Persistence", "Geometry", "Performance",
+                   "Tested environments", "Unresolved limitations"):
+        check(marker in fin36, f"S3.6-13 S3_FINAL_REPORT.md contains "
+                               f"'{marker}'")
+
 # ---------------------------------------------------------------- summary
 print()
 if FAILURES:
