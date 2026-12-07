@@ -2445,6 +2445,23 @@ if s36_final_path.is_file():
         check(marker in fin36, f"S3.6-13 S3_FINAL_REPORT.md contains "
                                f"'{marker}'")
 
+# S3.6-14: the on-target runtime run (2026-12-07, Plasma 6.7.5,
+# Qt 6.11.2, Wayland — the user's S3.6 campaign) found the S3.2
+# literal "Accessible.Icon" to be an INVALID member of the QML
+# Accessible role enum: every delegate logged "Unable to assign
+# [undefined] to QAccessible::Role" (TaskIcon.qml:71:5). The
+# regression check pins the corrected literal on the comment-stripped
+# source — Accessible.role: Accessible.Button, the value the upstream
+# task manager (Task.qml:186) and the on-target-proven P1 DockIcon
+# (DockIcon.qml:37) use — and forbids the invalid member in code.
+if _s36_all_present:
+    check("Accessible.role: Accessible.Button" in s36_icon,
+          "S3.6-14 TaskIcon assigns the on-target-proven "
+          "Accessible.role: Accessible.Button")
+    check("Accessible.Icon" not in s36_icon,
+          "S3.6-14 no invalid Accessible.Icon enum member in TaskIcon "
+          "code (runtime-verified 2026-12-07)")
+
 # ---------------------------------------------------------------- summary
 print()
 if FAILURES:

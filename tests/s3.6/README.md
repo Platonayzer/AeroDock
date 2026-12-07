@@ -74,7 +74,7 @@ Then the static gate (both cases):
 ```bash
 python3 tests/validate.py       # expect: ALL checks green, including the
                                 # new S3.6 section
-bash tests/s3.6/run-behavior-tests.sh   # expect: 26/26 behavioral
+bash tests/s3.6/run-behavior-tests.sh   # expect: 28/28 behavioral
                                 # dispatcher scenarios pass (exit 0)
 ```
 
@@ -172,11 +172,12 @@ sampling block, and record the raw files.
 | D. Post-interaction | state C after performing step 7's interaction block |
 
 ```bash
-# one sampling block (5 min idle, 5s samples, both shell processes):
-pidstat -u -r -p $(pidof plasmashell),$(pidof kwin_wayland) 5 60 \
-    > "tests/s3.6/results/state-$(date +%H%M%S).txt"
-grep -E 'Rss|Pss' /proc/$(pidof plasmashell)/smaps_rollup \
-    >> "tests/s3.6/results/state-$(date +%H%M%S).txt"
+# one sampling block (5 min idle, 5s samples, both shell processes).
+# ONE timestamp for the whole block: two separate $(date) calls could
+# straddle a minute boundary and write the two parts into two files.
+ts=$(date +%H%M%S); out="tests/s3.6/results/state-$ts.txt"
+pidstat -u -r -p $(pidof plasmashell),$(pidof kwin_wayland) 5 60 > "$out"
+grep -E 'Rss|Pss' /proc/$(pidof plasmashell)/smaps_rollup >> "$out"
 ```
 
 The interaction block for state D (while a second `pidstat 1 120` runs):

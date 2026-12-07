@@ -68,7 +68,14 @@ Item {
     property int childCount: 0
 
     Accessible.name: appName
-    Accessible.role: Accessible.Icon
+    // S3.6 runtime correction (2026-12-07, on-target journal evidence):
+    // the S3.2 literal "Accessible.Icon" is NOT a member of the QML
+    // Accessible role enum — every delegate logged "Unable to assign
+    // [undefined] to QAccessible::Role" (TaskIcon.qml:71). The correct
+    // member for a task tile is Accessible.Button — exactly what the
+    // upstream task manager (Task.qml:186) and the on-target-proven P1
+    // DockIcon (package/contents/ui/DockIcon.qml:37) use.
+    Accessible.role: Accessible.Button
 
     // ---- Active window: subtle themed highlight behind the icon -------------
     // Same shape, color and fade P1 used for hover feedback — here bound to

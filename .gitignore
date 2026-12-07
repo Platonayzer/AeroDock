@@ -11,3 +11,6 @@ tests/s1/results/
 
 # AeroDock S2 geometry kit — local outputs
 tests/s2/results/
+
+# AeroDock S3.6 runtime kit — local measurement outputs
+tests/s3.6/results/
