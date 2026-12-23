@@ -17,3 +17,7 @@ tests/s3.6/results/
 
 # AeroDock S4.1 runtime kit — local outputs
 tests/s4.1/results/
+
+# AeroDock S4.2 visual acceptance kit — local outputs (previews are
+# generated design documentation, NOT ignored)
+tests/s4.2/results/

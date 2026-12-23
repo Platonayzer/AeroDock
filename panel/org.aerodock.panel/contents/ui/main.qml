@@ -70,6 +70,21 @@
     transposed axes, rendered by the positioner twin (dockColumn —
     the row becomes a column, plan W7: render-correct, polish D11).
 
+    Surface, stage S4.2 — the Liquid Glass surface (the S4 research
+    § 4.3 Option A). The S2/S3 single-Rectangle background is replaced
+    by the layered component contents/ui/GlassSurface.qml: translucent
+    dark fill, 1 px light outline, 1 px inner glow line, a 2 px top
+    highlight pill and a three-ring border-only drop shadow, all FLAT
+    uniform-alpha QML primitives (no gradients, no shaders, no layers,
+    no effects — the research § 9-3 interpretation). NO compositor blur:
+    with NoBackground, PanelView::updateMask() explicitly disables
+    blur-behind and background contrast for this window (verified,
+    plasma-workspace 6.8.4 panelview.cpp:1378-1382; same in 6.7.5), and
+    the translucency IS the documented fallback. The surface keeps the
+    accepted geometry contract: it fills the containment, the radius
+    keeps the S2 clamp (cornerRadius capped at half the shorter edge),
+    it owns no input handling, and it is painted before the content.
+
     The containment keeps the S0 contract (root type ContainmentItem,
     package org.aerodock.panel, type Panel) and the S2 geometry model:
 
@@ -86,8 +101,9 @@
         full screen size into panel.length instead of the preferred size
         (verified in plasma-desktop 6.8.3 views/Panel.qml:275-304; the
         stock panel does the same explicit-boolean pattern);
-      * the background is drawn here (rounded, translucent) and the
-        system panel background is disabled via
+      * the background is drawn here (rounded, translucent — since S4.2
+        by the layered GlassSurface component) and the system panel
+        background is disabled via
         Plasmoid.backgroundHints: NoBackground — the standard
         FrameSvg background then gets an empty imagePath in the shell
         Panel.qml;
@@ -310,9 +326,12 @@ ContainmentItem {
     readonly property int spacingFloor: 2   // uniform tile-gap compression floor
     readonly property int edgeSafety: 24     // screen-edge safety margin, per side (candidate)
     readonly property int emptyEdge: 128     // D3: empty-capsule length (~8 gridUnit; tuning candidate)
-    readonly property color dockBackgroundColor: "#1b1d24" // neutral dark gray
-    readonly property int dockBackgroundOpacity: 78       // percent
-    readonly property int dockCornerRadius: 16             // px
+    // S4.2 (2026-12-23): the S2.4 background constants (dockBackgroundColor,
+    // dockBackgroundOpacity, dockCornerRadius) moved into GlassSurface.qml
+    // — the surface's radius/opacity/outline tuning lives at the ONE
+    // tuning point the plan § S4.2 prescribes (the component's named
+    // properties). The radius DEFAULT (16) and the accepted S2 radius
+    // clamp are unchanged (see GlassSurface.qml).
 
     // ---- Adaptive tile edge (S2-KIT-V3, user report 2026-12-02) -------------
     // The tile size follows the panel THICKNESS axis instead of being a
@@ -484,24 +503,25 @@ ContainmentItem {
            : root.requestLength)
         : root.tileEdge + 2 * internalMargin // content that fits; Plasma decides the window thickness
 
-    // ---- Own background (S2.4) ----------------------------------------------
+    // ---- Own background (S2.4 -> S4.2: the Liquid Glass surface) ----------
     // Independent geometry: fills the containment item. The native
     // floating margin (the gap between the window and the screen edge)
     // lives OUTSIDE this item and is managed by Plasma (PanelView
-    // floating paddings, 8 px by default).
-    Rectangle {
+    // floating paddings, 8 px by default) — the surface's own shadow
+    // rings paint into that transparent ring of window space (nothing
+    // in the shell's Panel.qml clips them; see GlassSurface.qml).
+    // S4.2: the S2/S3 single Rectangle is replaced by the layered
+    // GlassSurface component (research § 4.3 Option A: fill, outline,
+    // inner glow, top highlight, own border-only shadow rings; NO
+    // compositor blur — NoBackground disables it at the PanelView
+    // level, verified). The radius/opacity/outline constants moved
+    // into the component; the geometry contract did NOT change:
+    // anchors.fill of the containment, the accepted S2 radius clamp,
+    // no input handling, painted before the dock content below.
+    GlassSurface {
         id: dockBackground
 
         anchors.fill: parent
-
-        radius: Math.min(root.dockCornerRadius, Math.min(width, height) / 2)
-        color: Qt.rgba(root.dockBackgroundColor.r,
-                       root.dockBackgroundColor.g,
-                       root.dockBackgroundColor.b,
-                       root.dockBackgroundOpacity / 100)
-        // Subtle outline so the translucent surface reads on any wallpaper.
-        border.width: 1
-        border.color: Qt.rgba(1, 1, 1, 0.12)
     }
 
     // ---- Dock content (S2.3 row, S3.1 model, S3.2 delegate) -----------------

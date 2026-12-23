@@ -599,7 +599,19 @@ if S2_PANEL_QML.is_file():
     # present (re-checked against the same file here; the S3-10 checks
     # additionally pin the content-driven sizing chain).
     check(not re.search(r"\bTimer\b", s2qml), "S2-02 no timers in the panel")
-    check("radius:" in s2qml, "S2-02 own rounded background drawn")
+    # S4.2 amendment (2026-12-23): the own rounded background moved from
+    # the inline S2/S3 Rectangle into the layered GlassSurface component
+    # (the stage swapped the background block for a GlassSurface
+    # instance). The pin follows the radius into the component — the
+    # intent (an own rounded background, the S2 radius clamp kept) is
+    # unchanged and now covers the whole surface stack.
+    s2_glass_qml_path = (ROOT / "panel" / "org.aerodock.panel" /
+                         "contents" / "ui" / "GlassSurface.qml")
+    s2_glass_qml = (read(s2_glass_qml_path)
+                    if s2_glass_qml_path.is_file() else "")
+    check("radius:" in s2qml or "radius:" in s2_glass_qml,
+          "S2-02 own rounded background drawn "
+          "(S4.2 amendment: the radius lives in GlassSurface.qml)")
     check("verticalPanel" in s2qml,
           "S2-02 orientation-dependent sizing is isolated in one property")
     # S2-KIT-V3 (2026-12-02, user report "tiles stick out / do not adapt
@@ -2189,8 +2201,17 @@ if _s36_all_present:
     s36_icon = _strip_qmljs(read(taskicon_path))
     s36_menu = _strip_qmljs(read(taskmenu_path))
     s36_tools = _strip_qmljs(read(tasktools_path))
+    # S4.2 amendment (2026-12-23): the S4.2 surface component joins the
+    # whole-package pin set — the single-model, no-timer, no-network and
+    # no-stored-index pins below now cover GlassSurface.qml too (the
+    # package grew exactly one pure-visual leaf; every intent is
+    # preserved, the scan surface is larger, never smaller).
+    _s36_glass_path = PANEL_UI_DIR / "GlassSurface.qml"
+    s36_glass = (_strip_qmljs(read(_s36_glass_path))
+                 if _s36_glass_path.is_file() else "")
     s36_panel = {"main.qml": s36_main, "TaskIcon.qml": s36_icon,
-                 "TaskContextMenu.qml": s36_menu, "TaskTools.js": s36_tools}
+                 "TaskContextMenu.qml": s36_menu, "TaskTools.js": s36_tools,
+                 "GlassSurface.qml": s36_glass}
 
     # S3.6-02: the single-model architecture over the WHOLE package —
     # exactly one TasksModel instantiation in total, no internal
@@ -2861,6 +2882,294 @@ if s41_report_path.is_file():
     check(re.search(r"S4\.1 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
                     rep41) is not None,
           "S4.1-12 S4.1_REPORT.md states one of the four verdicts")
+
+# ======================================================================
+# S4.2 — Liquid Glass Surface (the S4 research § 4.3 Option A)
+# ======================================================================
+# The stage contract (S4_IMPLEMENTATION_PLAN § S4.2): the S2/S3 inline
+# background Rectangle is replaced by the layered component
+# contents/ui/GlassSurface.qml — a flat, uniformly translucent stack
+# (three border-only shadow rings grown around the capsule, the base
+# fill, a 1 px outline, a 1 px inner-glow line, a 2 px top-highlight
+# pill), drawn ONLY with QtQuick primitives (Rectangle + radius +
+# border; the plan's "QML primitives only" API list), carrying every
+# tuning parameter as ONE named property set (the research § 4.3.4
+# ranges, the plan's single tuning point). NO compositor blur — the
+# verified fact: with the NoBackground hint (kept), PanelView::
+# updateMask() explicitly disables blur-behind and background contrast
+# for this window (plasma-workspace 6.8.4 panelview.cpp:1378-1382,
+# re-verified against 6.7.5), so the translucency IS the documented
+# fallback the brief sanctioned; no real-blur claim is pinned or made.
+# No effects, shaders, layers, timers, Canvas, images or network in
+# the surface; no new imports beyond QtQuick; no config keys, no
+# settings UI before S4.6; the S4.1 geometry chain untouched.
+#
+# Dated amendments carried above (nothing weakened, the convention):
+# S2-02 (the rounded-background pin follows the radius into
+# GlassSurface.qml) and the S3.6 whole-package scan set (the surface
+# component joins the single-model / no-timer / no-network /
+# no-stored-index pins).
+
+S42_GLASS_QML = PANEL_UI_DIR / "GlassSurface.qml"
+S42_DIR = ROOT / "tests" / "s4.2"
+S42_REQUIRED = [
+    "panel/org.aerodock.panel/contents/ui/GlassSurface.qml",
+    "tests/s4.2/README.md",
+    "tests/s4.2/surface-preview.py",
+    "S4.2_REPORT.md",
+]
+
+# S4.2-01: the stage kit (visual acceptance + tuning procedure + the
+# preview generator) and the report are present; the kit results dir
+# is ignored.
+for rel in S42_REQUIRED:
+    check((ROOT / rel).is_file(), f"S4.2-01 required file: {rel}")
+
+s42_gitignore = read(ROOT / ".gitignore") if (ROOT / ".gitignore").is_file() else ""
+check("tests/s4.2/results/" in s42_gitignore,
+      "S4.2-01 .gitignore ignores the S4.2 kit results directory")
+
+if S42_GLASS_QML.is_file():
+    s42_raw = read(S42_GLASS_QML)
+    s42 = _strip_qmljs(s42_raw)   # token scans: comments/strings out
+    s42_main_raw = read(PANEL_MAIN_QML) if PANEL_MAIN_QML.is_file() else ""
+    s42_main = _strip_qmljs(s42_main_raw)
+
+    # S4.2-02: the component form — a pure visual leaf.
+    check("SPDX-FileCopyrightText: 2026 AeroDock contributors" in s42_raw
+          and "SPDX-License-Identifier" in s42_raw,
+          "S4.2-02 GlassSurface.qml carries the SPDX header")
+    check(re.search(r"^Item \{", s42_raw, re.M) is not None,
+          "S4.2-02 GlassSurface root is a plain Item")
+    check(len(re.findall(r"^import ", s42_raw, re.M)) == 1
+          and "import QtQuick" in s42_raw,
+          "S4.2-02 GlassSurface imports exactly QtQuick (plan: no new "
+          "imports beyond QtQuick)")
+    check(s42_raw.count("{") == s42_raw.count("}"),
+          "S4.2-02 GlassSurface.qml braces balanced",
+          f"{s42_raw.count('{')} vs {s42_raw.count('}')}")
+    for tok42 in ("Plasmoid", "PlasmaCore", "Kirigami", "TaskManager",
+                  "root.", "tasksModel", "screenGeometry", "configuration"):
+        check(tok42 not in s42,
+              f"S4.2-02 GlassSurface is a self-contained leaf "
+              f"(no '{tok42}' reference)")
+
+    # S4.2-03: the layer stack composition — exactly the seven flat
+    # Rectangles of the research Option A table, in paint order.
+    check(s42_raw.count("Rectangle {") == 7,
+          "S4.2-03 the stack is exactly 7 Rectangles "
+          "(3 shadow rings + base + outline + glow + highlight)",
+          str(s42_raw.count("Rectangle {")))
+    check(s42_raw.count('color: "transparent"') == 5,
+          "S4.2-03 border-only layers keep transparent fills "
+          "(3 rings + outline + glow)")
+    check(len(re.findall(r"border\.color: Qt\.rgba\(0, 0, 0, "
+                         r"glassSurface\.shadowAlpha(Near|Mid|Far)\)",
+                         s42_raw)) == 3,
+          "S4.2-03 the three shadow rings are black border-only rects")
+    check(s42_raw.count("border.width: glassSurface.shadowGrow") == 3
+          and s42_raw.count("width: parent.width + 2 * "
+                            "glassSurface.shadowGrow") == 3
+          and s42_raw.count("height: parent.height + 2 * "
+                            "glassSurface.shadowGrow") == 3
+          and s42_raw.count("radius: glassSurface.effRadius + "
+                            "glassSurface.shadowGrow") == 3,
+          "S4.2-03 every ring grows around the capsule (size, radius, "
+          "border width tied to its shadowGrow)")
+    check("color: Qt.rgba(glassSurface.surfaceColor.r" in s42_raw,
+          "S4.2-03 the base fill composes surfaceColor x surfaceOpacity")
+    check("border.color: Qt.rgba(1, 1, 1, "
+          "glassSurface.outlineOpacity)" in s42_raw,
+          "S4.2-03 the outline is the 1 px light border of the base")
+    check("anchors.margins: glassSurface.glowInset" in s42_raw,
+          "S4.2-03 the inner glow line is inset by glowInset")
+    check("anchors.top: parent.top" in s42_raw
+          and "radius: glassSurface.highlightHeight / 2" in s42_raw
+          and "color: Qt.rgba(1, 1, 1, "
+          "glassSurface.highlightOpacity)" in s42_raw,
+          "S4.2-03 the highlight is the top-edge pill line")
+    check("Math.min(cornerRadius, Math.min(width, height) / 2)" in s42_raw,
+          "S4.2-03 the accepted S2 radius clamp is preserved "
+          "(effRadius caps at half the shorter edge)")
+    _i42 = [s42_raw.find(m) for m in (
+        "border.color: Qt.rgba(0, 0, 0, glassSurface.shadowAlphaNear",
+        "color: Qt.rgba(glassSurface.surfaceColor.r",
+        "border.color: Qt.rgba(1, 1, 1, glassSurface.outlineOpacity)",
+        "border.color: Qt.rgba(1, 1, 1, glassSurface.glowOpacity)",
+        "color: Qt.rgba(1, 1, 1, glassSurface.highlightOpacity)")]
+    check(all(i != -1 for i in _i42)
+          and _i42 == sorted(_i42),
+          "S4.2-03 paint order: rings -> base -> outline -> glow -> "
+          "highlight (bottom to top)")
+
+    # S4.2-04: the technique bans over the surface (the S4-wide static
+    # ban list — plus the plan's "no Image / no texture asset" route).
+    for banned42 in ("ShaderEffect", "MultiEffect", "FastBlur",
+                     "GaussianBlur", "DropShadow", "OpacityMask",
+                     "QtGraphicalEffects", "Qt5Compat", "Timer",
+                     "Canvas", "MouseArea", "TapHandler", "HoverHandler",
+                     "WheelHandler", "AnimatedImage", "XMLHttpRequest",
+                     "Behavior", "Connections"):
+        check(banned42 not in s42,
+              f"S4.2-04 no '{banned42}' in GlassSurface.qml")
+    check(re.search(r"\blayer\b", s42) is None,
+          "S4.2-04 no 'layer' usage in GlassSurface.qml "
+          "(the S4-wide layer ban)")
+    check(re.search(r"\bImage\b", s42) is None,
+          "S4.2-04 no Image element in GlassSurface.qml (no texture "
+          "asset: the texture layer is deliberately omitted, "
+          "S4.2_REPORT.md documents the reason)")
+    check("http" not in s42 and "source:" not in s42,
+          "S4.2-04 no network/source tokens in GlassSurface.qml")
+
+    # S4.2-05: the tuning constants — ONE place, research § 4.3.4
+    # ranges, nothing scattered.
+    S42_PROPS = {
+        "surfaceColor": "color", "surfaceOpacity": "real",
+        "cornerRadius": "int", "outlineWidth": "int",
+        "outlineOpacity": "real", "glowInset": "int",
+        "glowOpacity": "real", "highlightInset": "int",
+        "highlightY": "int", "highlightHeight": "int",
+        "highlightOpacity": "real", "shadowGrowNear": "int",
+        "shadowAlphaNear": "real", "shadowGrowMid": "int",
+        "shadowAlphaMid": "real", "shadowGrowFar": "int",
+        "shadowAlphaFar": "real",
+    }
+    s42_vals = {}
+    for name42, typ42 in S42_PROPS.items():
+        m42 = re.search(rf"property {typ42} {name42}:\s*"
+                        rf"(\"[^\"]*\"|[-\w.]+)", s42_raw)
+        check(m42 is not None,
+              f"S4.2-05 the tuning property '{name42}' is declared "
+              f"(the one tuning point)")
+        if m42 is not None:
+            s42_vals[name42] = m42.group(1).strip('"')
+
+    def _r42(name42, lo42, hi42):
+        v42 = float(s42_vals.get(name42, "nan"))
+        check(lo42 <= v42 <= hi42,
+              f"S4.2-05 {name42} = {v42} inside the research § 4.3.4 "
+              f"range [{lo42}, {hi42}]")
+
+    if s42_vals:
+        _r42("surfaceOpacity", 0.60, 0.85)
+        _r42("cornerRadius", 14, 20)
+        _r42("outlineOpacity", 0.08, 0.16)
+        _r42("glowOpacity", 0.06, 0.14)
+        _r42("highlightOpacity", 0.10, 0.25)
+        for a42 in ("shadowAlphaNear", "shadowAlphaMid", "shadowAlphaFar"):
+            _r42(a42, 0.01, 0.40)
+        g42 = [int(float(s42_vals.get(g, 0))) for g in
+               ("shadowGrowNear", "shadowGrowMid", "shadowGrowFar")]
+        check(g42[0] >= 1 and g42[1] > g42[0] and g42[2] > g42[1],
+              "S4.2-05 the ring grows step outward (falloff order)")
+        check(int(float(s42_vals.get("outlineWidth", 0))) == 1,
+              "S4.2-05 the outline stays 1 px (thin)")
+        check(1 <= int(float(s42_vals.get("highlightHeight", 0))) <= 3,
+              "S4.2-05 the highlight stays a thin line (1-3 px)")
+        check(s42_vals.get("surfaceColor", "").startswith("#"),
+              "S4.2-05 the surface color is a fixed hex constant "
+              "(wallpaper/theme-independent identity)")
+
+    check("readonly property color dockBackgroundColor" not in s42_main
+          and "readonly property int dockBackgroundOpacity" not in s42_main
+          and "readonly property int dockCornerRadius" not in s42_main,
+          "S4.2-05 the S2.4 background constants moved OUT of main.qml "
+          "(no duplicated tuning point)")
+    check("root.dockBackgroundColor" not in s42_main
+          and "root.dockCornerRadius" not in s42_main
+          and "root.dockBackgroundOpacity" not in s42_main,
+          "S4.2-05 no stale background binding remains in main.qml")
+    check("Qt.rgba" not in s42_main,
+          "S4.2-05 no scattered alpha literals remain in main.qml "
+          "(every surface value lives in GlassSurface.qml)")
+
+    # S4.2-06: the integration — the instance replaces the S2/S3
+    # background block, behind the content, with the geometry contract.
+    check("GlassSurface {" in s42_main_raw,
+          "S4.2-06 main.qml instantiates the GlassSurface component")
+    _glass_block42 = _qml_block(s42_main_raw, s42_main_raw.find("GlassSurface {"))
+    check("id: dockBackground" in _glass_block42
+          and "anchors.fill: parent" in _glass_block42,
+          "S4.2-06 the instance keeps the dockBackground id and fills "
+          "the containment (the S2 geometry contract)")
+    check(not re.search(r"^\s*(width|height|x|y):", _glass_block42, re.M),
+          "S4.2-06 the instance sets no own geometry (follows the parent)")
+    check("surfaceOpacity" not in _glass_block42
+          and "cornerRadius" not in _glass_block42,
+          "S4.2-06 the instance overrides no tuning property "
+          "(the component defaults ARE the stage set)")
+    check(s42_main_raw.find("GlassSurface {") != -1
+          and s42_main_raw.find("GlassSurface {")
+          < s42_main_raw.find("id: dockRow")
+          < s42_main_raw.find("id: dockColumn"),
+          "S4.2-06 the surface is declared before the content "
+          "(painted behind the dock row/column)")
+
+    # S4.2-07: the surface requests NOTHING of the layout system.
+    check(re.search(r"Layout\.", s42) is None,
+          "S4.2-07 GlassSurface uses no Layout attached properties")
+    _head42 = s42_raw[s42_raw.find("Item {"):s42_raw.find("Rectangle {")]
+    check(not re.search(r"^\s*(width|height|x|y):", _head42, re.M),
+          "S4.2-07 the component root declares no own geometry "
+          "(sized by its anchors at the use site)")
+
+    # S4.2-08: the stage adds no settings and no schema change.
+    _s42_schema = read(PANEL_SCHEMA) if PANEL_SCHEMA.is_file() else ""
+    check(len(re.findall(r"<entry name=", _s42_schema)) == 1,
+          "S4.2-08 the config schema still has exactly one key "
+          "(no surface settings before S4.6)")
+
+    # S4.2-09: the package grew by exactly one file; the SVG artwork
+    # route was not taken (pure-QML stack — the documented decision).
+    _ui_names42 = sorted(p.name for p in PANEL_UI_DIR.iterdir()
+                         if p.is_file()) if PANEL_UI_DIR.is_dir() else []
+    check(_ui_names42 == ["GlassSurface.qml", "TaskContextMenu.qml",
+                          "TaskIcon.qml", "main.qml"],
+          "S4.2-09 the panel ui dir is exactly main/TaskIcon/"
+          f"TaskContextMenu/GlassSurface ({_ui_names42})")
+    check(not (PANEL_PACKAGE / "contents" / "images").exists(),
+          "S4.2-09 no image assets shipped (pure-QML layer stack)")
+
+    # S4.2-10: the preview generator follows the constants from the
+    # shipped component (the ladder-equality discipline for S4.2).
+    s42_preview_src = read(S42_DIR / "surface-preview.py") \
+        if (S42_DIR / "surface-preview.py").is_file() else ""
+    check("[AERODOCK-S4.2]" in s42_preview_src,
+          "S4.2-10 the preview generator carries the stage banner")
+    check("GlassSurface.qml" in s42_preview_src
+          and "surfaceOpacity" in s42_preview_src,
+          "S4.2-10 the preview generator parses the component's "
+          "constants (single source of truth)")
+
+# S4.2-11: the report contract (the brief's 14 required sections).
+s42_report_path = ROOT / "S4.2_REPORT.md"
+if s42_report_path.is_file():
+    rep42 = read(s42_report_path)
+    for marker42 in ("Summary", "Files changed", "APIs", "transparency",
+                     "blur", "outline", "shadow", "inner glow",
+                     "highlight", "texture", "Performance",
+                     "Static validation", "Automated",
+                     "Runtime verification", "Known limitations",
+                     "Regressions", "Install", "Rollback", "NOT TESTED",
+                     "USER CONFIRMATION", "V6", "GlassSurface",
+                     "S4.3", "NoBackground"):
+        check(marker42 in rep42,
+              f"S4.2-11 S4.2_REPORT.md contains '{marker42}'")
+    check(re.search(r"S4\.2 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
+                    rep42) is not None,
+          "S4.2-11 S4.2_REPORT.md states one of the four verdicts")
+
+# S4.2-12: the kit README contract — the visual acceptance matrix
+# (V1-V6), the tuning procedure and the rollback.
+s42_readme_path = S42_DIR / "README.md"
+if s42_readme_path.is_file():
+    s42_readme = read(s42_readme_path)
+    for marker42 in ("[AERODOCK-S4.2]", "V1", "V2", "V3", "V4", "V5",
+                     "V6", "kpackagetool6", "Rollback", "tuning",
+                     "previews"):
+        check(marker42 in s42_readme,
+              f"S4.2-12 tests/s4.2/README.md contains '{marker42}'")
 
 # ---------------------------------------------------------------- summary
 print()
