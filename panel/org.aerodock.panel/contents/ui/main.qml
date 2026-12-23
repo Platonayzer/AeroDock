@@ -71,19 +71,31 @@
     the row becomes a column, plan W7: render-correct, polish D11).
 
     Surface, stage S4.2 — the Liquid Glass surface (the S4 research
-    § 4.3 Option A). The S2/S3 single-Rectangle background is replaced
-    by the layered component contents/ui/GlassSurface.qml: translucent
-    dark fill, 1 px light outline, 1 px inner glow line, a 2 px top
-    highlight pill and a three-ring border-only drop shadow, all FLAT
-    uniform-alpha QML primitives (no gradients, no shaders, no layers,
-    no effects — the research § 9-3 interpretation). NO compositor blur:
-    with NoBackground, PanelView::updateMask() explicitly disables
-    blur-behind and background contrast for this window (verified,
-    plasma-workspace 6.8.4 panelview.cpp:1378-1382; same in 6.7.5), and
-    the translucency IS the documented fallback. The surface keeps the
-    accepted geometry contract: it fills the containment, the radius
-    keeps the S2 clamp (cornerRadius capped at half the shorter edge),
-    it owns no input handling, and it is painted before the content.
+    § 4.3 Option A; refined 2026-12-23 after the first edition read
+    as a framed panel: a 1 px outline ON the silhouette, a second
+    1 px light line 2 px inside it, a floating 2 px highlight pill
+    near the top edge and shadow-ring alpha steps big enough to read
+    as extra contours — the "triple outline" and the separate top
+    line, all four sources in GlassSurface.qml itself). The refined
+    component contents/ui/GlassSurface.qml draws ONE coherent glass
+    material: a single translucent medium-dark fill (#2c3036 @
+    0.84, the measured reference tint — lighter than the first
+    edition's near-black), a five-wash vertical depth ramp (bottom-
+    anchored steps of ΔL ≈ 3-4: a darker band under the top edge
+    brightening into the body — no gradient, no line-reading step),
+    a single 1 px lit rim exactly ON the top boundary (the one
+    unified edge treatment, not a floating stripe), and a four-ring
+    border-only drop shadow whose tiny per-ring alphas make the
+    falloff read as one soft halo. All FLAT uniform-alpha QML
+    primitives (no gradients, no shaders, no layers, no effects).
+    NO compositor blur: with NoBackground, PanelView::updateMask()
+    explicitly disables blur-behind and background contrast for this
+    window (verified, plasma-workspace 6.8.4
+    panelview.cpp:1378-1382; same in 6.7.5), and the translucency
+    IS the documented fallback. The surface keeps the accepted
+    geometry contract: it fills the containment, the radius keeps
+    the S2 clamp (cornerRadius capped at half the shorter edge), it
+    owns no input handling, and it is painted before the content.
 
     The containment keeps the S0 contract (root type ContainmentItem,
     package org.aerodock.panel, type Panel) and the S2 geometry model:
@@ -510,12 +522,13 @@ ContainmentItem {
     // floating paddings, 8 px by default) — the surface's own shadow
     // rings paint into that transparent ring of window space (nothing
     // in the shell's Panel.qml clips them; see GlassSurface.qml).
-    // S4.2: the S2/S3 single Rectangle is replaced by the layered
-    // GlassSurface component (research § 4.3 Option A: fill, outline,
-    // inner glow, top highlight, own border-only shadow rings; NO
-    // compositor blur — NoBackground disables it at the PanelView
-    // level, verified). The radius/opacity/outline constants moved
-    // into the component; the geometry contract did NOT change:
+    // S4.2 (refined 2026-12-23): the S2/S3 single Rectangle is drawn
+    // by the layered GlassSurface component (research § 4.3 Option A:
+    // ONE translucent medium-dark fill, the five-wash vertical depth
+    // ramp, the single 1 px boundary rim and the four-ring soft
+    // shadow; NO compositor blur — NoBackground disables it at the
+    // PanelView level, verified). The radius/opacity/outline tuning
+    // moved into the component; the geometry contract did NOT change:
     // anchors.fill of the containment, the accepted S2 radius clamp,
     // no input handling, painted before the dock content below.
     GlassSurface {

@@ -2917,6 +2917,7 @@ S42_REQUIRED = [
     "tests/s4.2/README.md",
     "tests/s4.2/surface-preview.py",
     "S4.2_REPORT.md",
+    "S4.2_VISUAL_REFINEMENT_REPORT.md",
 ]
 
 # S4.2-01: the stage kit (visual acceptance + tuning procedure + the
@@ -2954,53 +2955,72 @@ if S42_GLASS_QML.is_file():
               f"S4.2-02 GlassSurface is a self-contained leaf "
               f"(no '{tok42}' reference)")
 
-    # S4.2-03: the layer stack composition — exactly the seven flat
-    # Rectangles of the research Option A table, in paint order.
-    check(s42_raw.count("Rectangle {") == 7,
-          "S4.2-03 the stack is exactly 7 Rectangles "
-          "(3 shadow rings + base + outline + glow + highlight)",
+    # S4.2-03: the REFINED layer stack (2026-12-23, the second edition —
+    # the first edition's framed look: outline + inner-glow line +
+    # highlight pill + hard shadow steps, all removed by the visual
+    # refinement) — exactly the eleven flat Rectangles of the one
+    # coherent material, in paint order.
+    check(s42_raw.count("Rectangle {") == 11,
+          "S4.2-03 the stack is exactly 11 Rectangles "
+          "(4 shadow rings + base + 5 washes + rim)",
           str(s42_raw.count("Rectangle {")))
-    check(s42_raw.count('color: "transparent"') == 5,
+    check(s42_raw.count('color: "transparent"') == 4,
           "S4.2-03 border-only layers keep transparent fills "
-          "(3 rings + outline + glow)")
+          "(the 4 shadow rings)")
     check(len(re.findall(r"border\.color: Qt\.rgba\(0, 0, 0, "
-                         r"glassSurface\.shadowAlpha(Near|Mid|Far)\)",
-                         s42_raw)) == 3,
-          "S4.2-03 the three shadow rings are black border-only rects")
-    check(s42_raw.count("border.width: glassSurface.shadowGrow") == 3
+                         r"glassSurface\.shadowAlpha[1-4]\)",
+                         s42_raw)) == 4,
+          "S4.2-03 the four shadow rings are black border-only rects")
+    check(s42_raw.count("border.width: glassSurface.shadowGrow") == 4
           and s42_raw.count("width: parent.width + 2 * "
-                            "glassSurface.shadowGrow") == 3
+                            "glassSurface.shadowGrow") == 4
           and s42_raw.count("height: parent.height + 2 * "
-                            "glassSurface.shadowGrow") == 3
+                            "glassSurface.shadowGrow") == 4
           and s42_raw.count("radius: glassSurface.effRadius + "
-                            "glassSurface.shadowGrow") == 3,
+                            "glassSurface.shadowGrow") == 4,
           "S4.2-03 every ring grows around the capsule (size, radius, "
           "border width tied to its shadowGrow)")
     check("color: Qt.rgba(glassSurface.surfaceColor.r" in s42_raw,
           "S4.2-03 the base fill composes surfaceColor x surfaceOpacity")
-    check("border.color: Qt.rgba(1, 1, 1, "
-          "glassSurface.outlineOpacity)" in s42_raw,
-          "S4.2-03 the outline is the 1 px light border of the base")
-    check("anchors.margins: glassSurface.glowInset" in s42_raw,
-          "S4.2-03 the inner glow line is inset by glowInset")
-    check("anchors.top: parent.top" in s42_raw
-          and "radius: glassSurface.highlightHeight / 2" in s42_raw
-          and "color: Qt.rgba(1, 1, 1, "
-          "glassSurface.highlightOpacity)" in s42_raw,
-          "S4.2-03 the highlight is the top-edge pill line")
+    # THE REFINEMENT CONTRACT: NO light-bordered rectangles at all (the
+    # first edition's outline and inner-glow line were borders) and no
+    # floating highlight — the ONLY light-filled rects are the washes
+    # and the boundary rim.
+    check("border.color: Qt.rgba(1, 1, 1" not in s42_raw,
+          "S4.2-03 no light BORDER anywhere (the outline and the inner "
+          "glow line of the first edition are gone — one material, no "
+          "frames)")
+    for gone42 in ("outlineOpacity", "glowInset", "glowOpacity",
+                   "highlightInset", "highlightY", "highlightHeight",
+                   "highlightOpacity", "shadowAlphaNear", "shadowGrowNear"):
+        check(gone42 not in s42_raw,
+              f"S4.2-03 the first-edition element '{gone42}' is fully "
+              f"removed (no renamed residue)")
+    check(s42_raw.count("anchors.topMargin: glassSurface.washTop") == 5
+          and s42_raw.count("color: Qt.rgba(1, 1, 1, "
+                            "glassSurface.washAlpha)") == 5
+          and s42_raw.count("radius: Math.min(glassSurface.effRadius, "
+                            "height / 2)") == 5,
+          "S4.2-03 the five washes are bottom-anchored full-width steps "
+          "(the vertical depth ramp; capsule radius, no side lines)")
+    check("anchors.horizontalCenter: parent.horizontalCenter" in s42_raw
+          and "width: parent.width - 2 * glassSurface.rimInset" in s42_raw
+          and "height: glassSurface.rimWidth" in s42_raw
+          and "color: Qt.rgba(1, 1, 1, glassSurface.rimOpacity)" in s42_raw,
+          "S4.2-03 the rim is the single 1 px lit line ON the top "
+          "boundary (the unified edge treatment)")
     check("Math.min(cornerRadius, Math.min(width, height) / 2)" in s42_raw,
           "S4.2-03 the accepted S2 radius clamp is preserved "
           "(effRadius caps at half the shorter edge)")
     _i42 = [s42_raw.find(m) for m in (
-        "border.color: Qt.rgba(0, 0, 0, glassSurface.shadowAlphaNear",
+        "border.color: Qt.rgba(0, 0, 0, glassSurface.shadowAlpha4",
         "color: Qt.rgba(glassSurface.surfaceColor.r",
-        "border.color: Qt.rgba(1, 1, 1, glassSurface.outlineOpacity)",
-        "border.color: Qt.rgba(1, 1, 1, glassSurface.glowOpacity)",
-        "color: Qt.rgba(1, 1, 1, glassSurface.highlightOpacity)")]
+        "anchors.topMargin: glassSurface.washTop1",
+        "color: Qt.rgba(1, 1, 1, glassSurface.rimOpacity)")]
     check(all(i != -1 for i in _i42)
           and _i42 == sorted(_i42),
-          "S4.2-03 paint order: rings -> base -> outline -> glow -> "
-          "highlight (bottom to top)")
+          "S4.2-03 paint order: rings -> base -> washes -> rim "
+          "(bottom to top)")
 
     # S4.2-04: the technique bans over the surface (the S4-wide static
     # ban list — plus the plan's "no Image / no texture asset" route).
@@ -3022,18 +3042,18 @@ if S42_GLASS_QML.is_file():
     check("http" not in s42 and "source:" not in s42,
           "S4.2-04 no network/source tokens in GlassSurface.qml")
 
-    # S4.2-05: the tuning constants — ONE place, research § 4.3.4
-    # ranges, nothing scattered.
+    # S4.2-05: the tuning constants — ONE place, refined ranges, nothing
+    # scattered.
     S42_PROPS = {
         "surfaceColor": "color", "surfaceOpacity": "real",
-        "cornerRadius": "int", "outlineWidth": "int",
-        "outlineOpacity": "real", "glowInset": "int",
-        "glowOpacity": "real", "highlightInset": "int",
-        "highlightY": "int", "highlightHeight": "int",
-        "highlightOpacity": "real", "shadowGrowNear": "int",
-        "shadowAlphaNear": "real", "shadowGrowMid": "int",
-        "shadowAlphaMid": "real", "shadowGrowFar": "int",
-        "shadowAlphaFar": "real",
+        "cornerRadius": "int", "rimWidth": "int",
+        "rimOpacity": "real", "rimInset": "int",
+        "washAlpha": "real", "washTop1": "int", "washTop2": "int",
+        "washTop3": "int", "washTop4": "int", "washTop5": "int",
+        "shadowGrow1": "int", "shadowAlpha1": "real",
+        "shadowGrow2": "int", "shadowAlpha2": "real",
+        "shadowGrow3": "int", "shadowAlpha3": "real",
+        "shadowGrow4": "int", "shadowAlpha4": "real",
     }
     s42_vals = {}
     for name42, typ42 in S42_PROPS.items():
@@ -3052,21 +3072,30 @@ if S42_GLASS_QML.is_file():
               f"range [{lo42}, {hi42}]")
 
     if s42_vals:
-        _r42("surfaceOpacity", 0.60, 0.85)
+        _r42("surfaceOpacity", 0.60, 0.90)
         _r42("cornerRadius", 14, 20)
-        _r42("outlineOpacity", 0.08, 0.16)
-        _r42("glowOpacity", 0.06, 0.14)
-        _r42("highlightOpacity", 0.10, 0.25)
-        for a42 in ("shadowAlphaNear", "shadowAlphaMid", "shadowAlphaFar"):
-            _r42(a42, 0.01, 0.40)
+        _r42("rimOpacity", 0.10, 0.40)
+        _r42("washAlpha", 0.005, 0.03)
+        for a42 in ("shadowAlpha1", "shadowAlpha2", "shadowAlpha3",
+                    "shadowAlpha4"):
+            # the refinement: per-ring alphas so small the cumulative
+            # steps never read as contour lines (first edition: 0.16)
+            _r42(a42, 0.01, 0.10)
         g42 = [int(float(s42_vals.get(g, 0))) for g in
-               ("shadowGrowNear", "shadowGrowMid", "shadowGrowFar")]
-        check(g42[0] >= 1 and g42[1] > g42[0] and g42[2] > g42[1],
+               ("shadowGrow1", "shadowGrow2", "shadowGrow3", "shadowGrow4")]
+        check(g42[0] >= 1 and g42[1] > g42[0] and g42[2] > g42[1]
+              and g42[3] > g42[2],
               "S4.2-05 the ring grows step outward (falloff order)")
-        check(int(float(s42_vals.get("outlineWidth", 0))) == 1,
-              "S4.2-05 the outline stays 1 px (thin)")
-        check(1 <= int(float(s42_vals.get("highlightHeight", 0))) <= 3,
-              "S4.2-05 the highlight stays a thin line (1-3 px)")
+        t42 = [int(float(s42_vals.get(t, 0))) for t in
+               ("washTop1", "washTop2", "washTop3", "washTop4", "washTop5")]
+        check(t42[0] >= 4 and t42[1] > t42[0] and t42[2] > t42[1]
+              and t42[3] > t42[2] and t42[4] > t42[3],
+              "S4.2-05 the ramp steps run strictly downward "
+              "(increasing top margins)")
+        check(int(float(s42_vals.get("rimWidth", 0))) == 1,
+              "S4.2-05 the rim stays the 1 px hairline (thin)")
+        check(int(float(s42_vals.get("rimInset", 0))) >= 8,
+              "S4.2-05 the rim clears the corner arcs (inset >= 8)")
         check(s42_vals.get("surfaceColor", "").startswith("#"),
               "S4.2-05 the surface color is a fixed hex constant "
               "(wallpaper/theme-independent identity)")
@@ -3170,6 +3199,30 @@ if s42_readme_path.is_file():
                      "previews"):
         check(marker42 in s42_readme,
               f"S4.2-12 tests/s4.2/README.md contains '{marker42}'")
+
+# S4.2-13: the REFINEMENT report contract (the 2026-12-23 second
+# edition) — the cause analysis of the reported visual defects, the
+# element-by-element removal record, and the honest verification split.
+s42_ref_report_path = ROOT / "S4.2_VISUAL_REFINEMENT_REPORT.md"
+if s42_ref_report_path.is_file():
+    ref42 = read(s42_ref_report_path)
+    for marker42 in ("triple outline", "horizontal line",
+                     "cause", "GlassSurface", "removed", "wash",
+                     "rim", "reference", "Files changed",
+                     "Performance", "Static", "Automated",
+                     "NOT TESTED", "USER CONFIRMATION", "V6",
+                     "limitations", "Rollback"):
+        check(marker42 in ref42,
+              f"S4.2-13 S4.2_VISUAL_REFINEMENT_REPORT.md contains "
+              f"'{marker42}'")
+    check(ref42.count("no real background blur") >= 1
+          or "translucency" in ref42,
+          "S4.2-13 the refinement report keeps the honest no-blur "
+          "statement")
+    check(re.search(r"S4\.2 REFINEMENT (PASSED|PASSED WITH MINOR ISSUES|"
+                    r"BLOCKED|FAILED)", ref42) is not None,
+          "S4.2-13 S4.2_VISUAL_REFINEMENT_REPORT.md states one of the "
+          "four verdicts")
 
 # ---------------------------------------------------------------- summary
 print()

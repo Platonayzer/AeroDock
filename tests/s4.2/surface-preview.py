@@ -12,6 +12,12 @@
 # implementation — the same discipline as tests/s4.1/ladder-equality.mjs
 # reading ladderFit out of main.qml).
 #
+# Second edition (the 2026-12-23 visual refinement): the stack is the
+# refined one — four soft shadow rings, the single medium-dark fill,
+# the five-wash vertical depth ramp and the boundary-coincident 1 px
+# rim (the first edition's outline / inner-glow line / highlight pill
+# are gone; see S4.2_VISUAL_REFINEMENT_REPORT.md).
+#
 # What this is NOT: it is not a Plasma render and not a runtime check.
 # It approximates the scene-graph compositing (flat RGBA layers, same
 # geometry math) to give a wallpaper-independent visual reference for
@@ -60,12 +66,11 @@ def parse_properties(path: Path) -> dict:
 
 REQUIRED = [
     "surfaceColor", "surfaceOpacity", "cornerRadius",
-    "outlineWidth", "outlineOpacity",
-    "glowInset", "glowOpacity",
-    "highlightInset", "highlightY", "highlightHeight", "highlightOpacity",
-    "shadowGrowNear", "shadowAlphaNear",
-    "shadowGrowMid", "shadowAlphaMid",
-    "shadowGrowFar", "shadowAlphaFar",
+    "rimWidth", "rimOpacity", "rimInset",
+    "washAlpha", "washTop1", "washTop2", "washTop3", "washTop4",
+    "washTop5",
+    "shadowGrow1", "shadowAlpha1", "shadowGrow2", "shadowAlpha2",
+    "shadowGrow3", "shadowAlpha3", "shadowGrow4", "shadowAlpha4",
 ]
 
 # The geometry constants mirrored from main.qml (S2/S4.1, for realism only)
@@ -139,10 +144,11 @@ def draw_surface(wall: Image.Image, x0: int, y0: int, dw: int, dh: int,
         im = Image.new("RGBA", wall.size, (0, 0, 0, 0))
         return im, ImageDraw.Draw(im)
 
-    # 1. shadow rings (border-only, grown)
-    for grow, a in ((p["shadowGrowFar"], p["shadowAlphaFar"]),
-                    (p["shadowGrowMid"], p["shadowAlphaMid"]),
-                    (p["shadowGrowNear"], p["shadowAlphaNear"])):
+    # 1. shadow rings (border-only, grown; outermost first)
+    for grow, a in ((p["shadowGrow4"], p["shadowAlpha4"]),
+                    (p["shadowGrow3"], p["shadowAlpha3"]),
+                    (p["shadowGrow2"], p["shadowAlpha2"]),
+                    (p["shadowGrow1"], p["shadowAlpha1"])):
         if a <= 0 or grow <= 0:
             continue
         im, dr = layer()
@@ -151,37 +157,30 @@ def draw_surface(wall: Image.Image, x0: int, y0: int, dw: int, dh: int,
             radius=r + grow, outline=(0, 0, 0, int(round(a * 255))),
             width=grow)
         wall.alpha_composite(im)
-    # 2. base fill
+    # 2. the base fill
     im, dr = layer()
     dr.rounded_rectangle([x0, y0, x0 + dw, y0 + dh], radius=r,
                          fill=p["surfaceColor"] +
                          (int(round(p["surfaceOpacity"] * 255)),))
     wall.alpha_composite(im)
-    # 3. outline
-    im, dr = layer()
-    dr.rounded_rectangle([x0, y0, x0 + dw, y0 + dh], radius=r,
-                         outline=(255, 255, 255,
-                                  int(round(p["outlineOpacity"] * 255))),
-                         width=p["outlineWidth"])
-    wall.alpha_composite(im)
-    # 4. inner glow line
-    gi, a = p["glowInset"], p["glowOpacity"]
-    if a > 0:
+    # 3. the wash stack (bottom-anchored, full width, capsule radius)
+    for top in (p["washTop1"], p["washTop2"], p["washTop3"],
+                p["washTop4"], p["washTop5"]):
+        a = p["washAlpha"]
+        if a <= 0 or top >= dh:
+            continue
+        wh = dh - top
         im, dr = layer()
-        dr.rounded_rectangle([x0 + gi, y0 + gi, x0 + dw - gi, y0 + dh - gi],
-                             radius=max(0, r - gi),
-                             outline=(255, 255, 255,
-                                      int(round(a * 255))), width=1)
+        dr.rounded_rectangle([x0, y0 + top, x0 + dw, y0 + dh],
+                             radius=min(r, wh // 2),
+                             fill=(255, 255, 255, int(round(a * 255))))
         wall.alpha_composite(im)
-    # 5. top highlight pill
-    hy, hh, ha = p["highlightY"], p["highlightHeight"], p["highlightOpacity"]
-    if ha > 0:
+    # 4. the boundary rim (1 px line on the top edge)
+    if p["rimOpacity"] > 0 and p["rimWidth"] > 0:
         im, dr = layer()
-        dr.rounded_rectangle(
-            [x0 + p["highlightInset"], y0 + hy,
-             x0 + dw - p["highlightInset"], y0 + hy + hh],
-            radius=hh // 2,
-            fill=(255, 255, 255, int(round(ha * 255))))
+        dr.rectangle([x0 + p["rimInset"], y0,
+                      x0 + dw - p["rimInset"], y0 + p["rimWidth"]],
+                     fill=(255, 255, 255, int(round(p["rimOpacity"] * 255))))
         wall.alpha_composite(im)
 
     if icons and n > 0:
