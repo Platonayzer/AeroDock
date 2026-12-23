@@ -14,3 +14,6 @@ tests/s2/results/
 
 # AeroDock S3.6 runtime kit — local measurement outputs
 tests/s3.6/results/
+
+# AeroDock S4.1 runtime kit — local outputs
+tests/s4.1/results/

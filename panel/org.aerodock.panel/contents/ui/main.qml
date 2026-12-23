@@ -46,6 +46,30 @@
     The wheel, drag-and-drop, tooltips and the S4 group popups remain
     later stages.
 
+    Geometry, stage S4.1 — RESPONSIVE geometry (the S4 research
+    § 4.2.2 cascade, the S4.1 brief § 5 corrections, equality-proven
+    against tests/s4.1/oracle_geometry.py by tests/s4.1/
+    ladder-equality.mjs). The accepted S2 adaptive tileEdge stays the
+    BASE; the dock content gains the never-overflow dimension through
+    one pure function — ladderFit(n, budget, tilePref, margin, spacing)
+    — applied at two levels:
+      Level 1 (the host): builds the fit-mode request from the
+      screen-bound budget, so the request itself can never exceed the
+      screen; the empty model requests the D3 text-free capsule
+      length instead.
+      Level 2 (the delegates): re-runs the same ladder against the
+      length the panel window ACTUALLY provides, so Custom/Fill
+      lengths divide the window without overflow; while the window is
+      not yet usable the host sizes stand (the startup guard — first
+      paint identical to S3).
+    The ladder is integer-arithmetic, uniform (equal slots, equal
+    gaps), and shrinks in a fixed order: preference -> smaller tiles
+    (the soft 16 px floor is a SIGNAL only, never a bound) -> tiles at
+    the 8 px validity floor with the gap compressed uniformly ->
+    degenerate 1 px tiles. A vertical edge uses the SAME cascade with
+    transposed axes, rendered by the positioner twin (dockColumn —
+    the row becomes a column, plan W7: render-correct, polish D11).
+
     The containment keeps the S0 contract (root type ContainmentItem,
     package org.aerodock.panel, type Panel) and the S2 geometry model:
 
@@ -100,22 +124,39 @@
       * everything is event-driven: model signals only — no timers, no
         polling, no extra processes, no repeated serialization.
 
-    Sizing model (horizontal panel, the S2 target):
-        tileEdge             = clamp(thickness - 2*internalMargin, 8, 48)
-        Layout.preferredWidth  = row.implicitWidth + 2 * internalMargin
-        Layout.preferredHeight = tileEdge + 2 * internalMargin
-        window thickness     = panel.thickness (set by Plasma via the
-                               scripting `height` property / the
-                               [Defaults] config; the QML only reports
-                               the content height it needs).
+    Sizing model (horizontal panel; S2 + the S4.1 cascade):
+        tileEdge       = clamp(thickness - 2*internalMargin, 8, 48)  (S2)
+        availLength    = screenLength - 2*edgeSafety          (S4.1)
+        hostFit        = ladderFit(n, availLength*, tileEdge, M, S)  (S4.1 L1)
+        requestLength  = n*hostFit.tile + (n-1)*hostFit.spacing + 2*M
+        emptyLength    = max(2*M + absMinTile, min(emptyEdge, availLength))
+        Layout.preferredLength = count === 0 ? emptyLength : requestLength
+        effFit         = ladderFit(n, providedLength, hostFit...)   (S4.1 L2)
+        delegate width/height = effFit.tile; Row/Column spacing =
+        effFit.spacing; tinyMode = effFit.tile < 16 (signal only)
+        window thickness = panel.thickness (set by Plasma via the
+        scripting `height` property / the [Defaults] config; the QML
+        only reports the content height it needs).
+        (* with the degenerate-screen clamp, see hostFit below;
+         vertical edge: the same cascade with the axes transposed —
+         screenGeometry.height, root.height as the provided length,
+         Layout.preferredHeight — and the dockColumn positioner.)
 
-    There is no circular dependency: the tile edge reads the window
-    thickness (owned by Plasma) but only to shrink the content so it
-    FITS; the row implicit size derives only from its children; the
-    window length derives from preferredWidth; the background and the
-    row are anchored to the containment size, which is driven by the
-    window. Making the panel thicker grows the tiles toward the 48px
-    cap; making it thinner shrinks them instead of clipping.
+    There is no circular dependency (the S4.0 § 4.2.2 argument, kept):
+    the level-1 request depends only on n, the thickness and the
+    screen geometry — never on root.width/root.height; the ONE host-
+    side read of the window's length axis lives in providedLength,
+    which nothing in the request chain reads back; delegates receive
+    effTile as a plain property and never read parent geometry, the
+    row's implicit sizes or their own scale. In fit mode the request
+    is honored, so level 2 is idempotent; in Custom/Fill modes the
+    provided length governs and the ladder divides it; while the
+    window is not yet usable, the host sizes stand (no startup
+    flash). Making the panel thicker grows the tiles toward the 48 px
+    cap; making it thinner shrinks them instead of clipping; adding
+    elements beyond the screen's capacity shrinks the tiles (below
+    16 px freely — the floor is a signal), then the uniform gap, and
+    the dock never extends past the screen.
 */
 
 import QtQuick
@@ -206,6 +247,11 @@ ContainmentItem {
         // the upstream applet does the same.
         Component.onCompleted: {
             launcherList = Plasmoid.configuration.pinnedLaunchers;
+            // S4.1: the positioner re-parent comes BEFORE the first
+            // model attach, so the first generation of delegates lands in
+            // the positioner the current edge needs (zero churn) — the
+            // same imperative choreography, one step earlier.
+            dockRepeater.parent = root.verticalPanel ? dockColumn : dockRow;
             dockRepeater.model = tasksModel;
         }
     }
@@ -245,7 +291,25 @@ ContainmentItem {
     // arrives with the S4 design pass.
     readonly property int internalMargin: Math.round(Kirigami.Units.smallSpacing) + 4 // padding inside the dock background
     readonly property int iconSize: 48                    // tile edge upper bound (target icon size; renamed from the S2 placeholder cap in S3.2 per plan § 14/S3.2 — same 48px clamp, S4 makes it config-driven)
-    readonly property int placeholderSpacing: Math.round(Kirigami.Units.smallSpacing) // S2.3 tile gap (name kept from S2)
+    // S4.1 rename (2026-12-18): the S2 placeholder name for the tile
+    // gap is retired — the gap stopped being a fixed placeholder value
+    // in S4.1 (it now compresses uniformly at extreme element counts),
+    // so the stale name had to go. Same base value and semantics as
+    // S2/S3.
+    readonly property int tileSpacing: Math.round(Kirigami.Units.smallSpacing) // base tile gap (the S2.3 value; the S4.1 ladder compresses it uniformly only when needed)
+    // ---- S4.1 responsive-geometry constants (research § 4.2.2 + the
+    // S4.1 brief; oracle_geometry.py candidates, equality-pinned by
+    // tests/s4.1/ladder-equality.mjs — absMinTile/spacingFloor must
+    // match the oracle's ABS_MIN/SPACING_FLOOR exactly) ---------------
+    // absMinTile is the VALIDITY floor (it matches the lower clamp of
+    // the S2 tileEdge itself), not a comfort floor; spacingFloor is
+    // the uniform-compression floor of the tile gap. The D2 16 px
+    // floor is deliberately NOT a constant here: it is a SIGNAL only
+    // (tinyMode below) and never appears in any size binding.
+    readonly property int absMinTile: 8     // validity floor (the S2 clamp's own floor)
+    readonly property int spacingFloor: 2   // uniform tile-gap compression floor
+    readonly property int edgeSafety: 24     // screen-edge safety margin, per side (candidate)
+    readonly property int emptyEdge: 128     // D3: empty-capsule length (~8 gridUnit; tuning candidate)
     readonly property color dockBackgroundColor: "#1b1d24" // neutral dark gray
     readonly property int dockBackgroundOpacity: 78       // percent
     readonly property int dockCornerRadius: 16             // px
@@ -264,10 +328,135 @@ ContainmentItem {
         return Math.max(8, Math.min(iconSize, available));
     }
 
-    // ---- Sizing (S2.2) ------------------------------------------------------
-    // Preferred LENGTH along the panel axis: content + both internal
-    // margins. Never derived from the window/screen — no fixed
-    // screen-width assumptions, no feedback loop.
+    // ---- The responsive ladder (S4.1, equality-proven against the oracle) ---
+    // THE one pure function of the stage: fits n equal tiles and
+    // (n-1) uniform gaps plus both margins into `budget`, shrinking in
+    // the fixed order  preference -> tiles (soft 16 px: a signal
+    // only) -> tiles at the validity floor with the gap compressed
+    // -> degenerate 1 px tiles. Returns { tile, spacing }, or null
+    // when even 1-px tiles cannot fit (the callers keep the host
+    // sizes — the startup guard). tests/s4.1/ladder-equality.mjs
+    // extracts THIS EXACT TEXT and runs it against 500 oracle cases:
+    // keep it free of braces in comments and of every root-scope
+    // reference (only n, budget, tilePref, margin, spacing and the
+    // two constants absMinTile/spacingFloor may appear).
+    function ladderFit(n, budget, tilePref, margin, spacing) {
+        var inner = budget - 2 * margin;
+        if (inner < n) {
+            return null;   // not even 1-px tiles fit: the caller keeps the host sizes
+        }
+        if (n * tilePref + (n - 1) * spacing <= inner) {
+            return { tile: tilePref, spacing: spacing };
+        }
+        if (n * absMinTile + (n - 1) * spacing <= inner) {
+            return { tile: Math.min(tilePref,
+                                    Math.floor((inner - (n - 1) * spacing) / n)),
+                     spacing: spacing };
+        }
+        if (n * absMinTile + (n - 1) * spacingFloor <= inner) {
+            return { tile: absMinTile,
+                     spacing: Math.min(spacing,
+                                       Math.floor((inner - n * absMinTile) / (n - 1))) };
+        }
+        var degenerateGap = (n > 1)
+            ? Math.max(0, Math.min(spacingFloor,
+                                   Math.floor((inner - n) / (n - 1))))
+            : 0;
+        return { tile: Math.max(1, Math.floor((inner - (n - 1) * degenerateGap) / n)),
+                 spacing: degenerateGap };
+    }
+
+    // ---- Available screen length, axis-transposed (S4.1) ------------------
+    // The Plasma-owned screen extent along the dock's LENGTH axis
+    // minus the per-side edge safety — the independent bound of the
+    // level-1 request. Purely external input, event-driven through
+    // Plasmoid.screenGeometry; an unknown geometry (empty rect) is
+    // reported as 0 and handled by the host-side degenerate clamp
+    // below, so the request stays well-formed at every startup phase.
+    readonly property real availLength: {
+        var geom = Plasmoid.screenGeometry;
+        var length = 0;
+        if (geom) {
+            length = verticalPanel ? geom.height : geom.width;
+        }
+        return (length > 2 * edgeSafety) ? (length - 2 * edgeSafety) : 0;
+    }
+
+    // ---- S4.1 Level 1: the fit-mode request (host side) --------------------
+    // hostFit sizes the request for the n CURRENT elements against the
+    // screen-bound budget; the degenerate-screen clamp (the oracle's
+    // documented P9 exception) keeps the request well-formed even on
+    // an unknown/degenerate screen, where the ladder's guard then
+    // yields the minimal 1-px fit. The request therefore never
+    // exceeds the screen on any real screen.
+    readonly property var hostFit: {
+        var n = Math.max(1, tasksModel.count);
+        var avail = availLength;
+        if (avail < 2 * internalMargin + n) {
+            avail = 2 * internalMargin + n;   // degenerate-screen clamp (P9 note)
+        }
+        return ladderFit(n, avail, tileEdge,
+                         internalMargin, tileSpacing);
+    }
+
+    // The preferred LENGTH the containment reports to the shell for a
+    // populated dock: n tiles + gaps + both margins — content-driven
+    // through the ladder (the S2 request channel, kept; the literal
+    // implicitWidth binding is superseded by the supervised change the
+    // research § 4.2.2 prescribes).
+    readonly property int requestLength: {
+        var n = Math.max(1, tasksModel.count);
+        return n * hostFit.tile + (n - 1) * hostFit.spacing
+               + 2 * internalMargin;
+    }
+
+    // The empty-capsule length (S4.1 § 6, decision D3): at most
+    // emptyEdge (128 px candidate), never above the available length,
+    // never below one minimal tile plus both margins (the oracle's
+    // E1/E2 properties).
+    readonly property int emptyLength:
+        Math.max(2 * internalMargin + absMinTile,
+                 Math.min(emptyEdge, availLength))
+
+    // ---- S4.1 Level 2: adapt to the length Plasma provides ---------------
+    // The length the panel window ACTUALLY provides along the dock's
+    // length axis (in fit mode it follows the request; in Custom/Fill
+    // modes it is the user's/native setting). This is the ONE
+    // host-side read of the window's length axis — nothing in the
+    // request chain reads it back, so no binding loop is possible.
+    readonly property real providedLength:
+        verticalPanel ? root.height : root.width
+
+    // effFit re-runs the ladder against the provided length, with the
+    // host sizes as the preference. null (the window not yet usable:
+    // startup, a pathologically short custom window) keeps the host
+    // sizes — the startup guard; the first paint is identical to S3.
+    readonly property var effFit: {
+        var n = Math.max(1, tasksModel.count);
+        var fit = ladderFit(n, providedLength, hostFit.tile,
+                            internalMargin, hostFit.spacing);
+        return (fit === null) ? hostFit : fit;
+    }
+
+    // The uniform slot every delegate takes, and the uniform gap the
+    // positioner takes (equal-width slots by construction — one
+    // value for all elements).
+    readonly property real effTile: effFit.tile
+    readonly property real effSpacing: effFit.spacing
+
+    // D2: the soft 16 px floor is a SIGNAL ONLY (for the S4.2/S4.3
+    // visual pass) — it never appears in any size binding and never
+    // blocks shrinking.
+    readonly property bool tinyMode: effTile < 16
+
+    // ---- Sizing (S2.2 + the S4.1 supervised change) -------------------------
+    // Preferred LENGTH along the panel axis. S4.1 replaces the raw
+    // implicitWidth report with the computed ladder request (the
+    // supervised change the research § 4.2.2 prescribes): requestLength
+    // for a populated dock, emptyLength (the D3 capsule) for the empty
+    // model. Still never derived from the window/screen length — the
+    // request chain reads only n, the thickness and the screen
+    // geometry, so there is no feedback loop.
     //
     // RUNTIME FIX (S2 post-acceptance, 2026-11-29): fillWidth/fillHeight
     // are now set EXPLICITLY to false. Merely leaving them unset was not
@@ -286,9 +475,13 @@ ContainmentItem {
     Layout.fillHeight: false
     Layout.preferredWidth: verticalPanel
         ? root.tileEdge + 2 * internalMargin // thickness axis; Plasma decides the real window thickness
-        : dockRow.implicitWidth + 2 * internalMargin
+        : (tasksModel.count === 0
+           ? root.emptyLength
+           : root.requestLength)
     Layout.preferredHeight: verticalPanel
-        ? dockRow.implicitHeight + 2 * internalMargin
+        ? (tasksModel.count === 0
+           ? root.emptyLength
+           : root.requestLength)
         : root.tileEdge + 2 * internalMargin // content that fits; Plasma decides the window thickness
 
     // ---- Own background (S2.4) ----------------------------------------------
@@ -312,130 +505,169 @@ ContainmentItem {
     }
 
     // ---- Dock content (S2.3 row, S3.1 model, S3.2 delegate) -----------------
-    // Real rows, real icons (S3.2): the centered Row is driven by the
-    // single TasksModel through the Repeater below — one TaskIcon tile per
-    // top-level model row (pinned launcher, running app or group parent;
-    // the launcher of a running pinned app is hidden and the app's window
-    // or group occupies its pinned slot instead — launchInPlace). The S2
-    // geometry chain is untouched: this stays a plain centered Row (NOT a
-    // stretchy layout — S2 D3 lesson), the tiles keep the adaptive tileEdge,
-    // and the panel length still follows dockRow.implicitWidth — with real
-    // icons, opening and closing windows now exercises exactly the S2
-    // dynamic-width path (plan § 10.5 rule 4).
+    // Real rows, real icons (S3.2): the centered positioner is driven by
+    // the single TasksModel through the one Repeater below — one TaskIcon
+    // tile per top-level model row (pinned launcher, running app or group
+    // parent; the launcher of a running pinned app is hidden and the app's
+    // window or group occupies its pinned slot instead — launchInPlace).
+    // The positioner stays a PLAIN centered Row (NOT a stretchy layout —
+    // the S2 D3 lesson); the S4.1 sizing rides the delegate (effTile) and
+    // the positioner gap (effSpacing), while the panel length request is
+    // computed host-side (requestLength — the supervised change of the
+    // research § 4.2.2), so opening and closing windows still exercises
+    // the dynamic-width path (plan § 10.5 rule 4) with the
+    // fit-to-screen dimension on top.
     Row {
         id: dockRow
 
+        visible: !root.verticalPanel
         anchors.centerIn: parent
-        spacing: root.placeholderSpacing
+        spacing: root.effSpacing
 
-        Repeater {
-            id: dockRepeater
+        // S4.1: the one dockRepeater is re-parented INTO this positioner
+        // (or into dockColumn below) by the orientation choreography —
+        // deliberately NOT nested declaratively: the S3.1 imperative
+        // attach order (launcher list first, then the model) stays the
+        // single place where the view is wired.
+    }
 
-            // model attached imperatively in tasksModel.Component.onCompleted
-            // (AFTER the persisted launcher list is applied — see there).
+    // ---- Vertical twin (S4.1, plan W7: the row becomes a column) ---------
+    // The axis-transposed positioner: a plain Column (NOT a
+    // ColumnLayout — the S2 D3 lesson applies to both axes), rendering
+    // the SAME delegate chain with upright icons. Render-correct is the
+    // stage goal; the visual polish is deliberately deferred to D11/
+    // S4.3, exactly as the plan's W7 wording prescribes.
+    Column {
+        id: dockColumn
 
-            // ---- S3.2/S3.3: the real delegate ---------------------------------
-            // Model-role extraction happens HERE, at the delegate site: the
-            // row's verified roles are read once and passed into TaskIcon as
-            // plain properties — the component itself stays free of model
-            // and Repeater internals (plan § 10.3). The S2 sizing is
-            // untouched: the delegate keeps the adaptive tileEdge, so the
-            // row implicit width — and with it the panel length — follows
-            // the real task count.
-            //
-            // S3.3: the interaction is owned HERE too (the delegate, not
-            // the leaf): the two TapHandlers below forward this delegate's
-            // CURRENT row, its live model data and the click modifiers to
-            // the ported upstream dispatcher in TaskTools.js.
-            delegate: TaskIcon {
-                id: taskDelegate
+        visible: root.verticalPanel
+        anchors.centerIn: parent
+        spacing: root.effSpacing
+    }
 
-                required property var model
-                required property int index
+    // ---- S4.1 orientation choreography (the rare edge move) ---------------
+    // When the containment changes formFactor axis (the user drags the
+    // panel to a side edge or back), the ONE dockRepeater moves into
+    // the positioner the new orientation needs and the model is
+    // re-attached, regenerating the delegates into it — the S3.1
+    // imperative churn-control style. Everything stays event-driven:
+    // this fires only on the actual orientation change, never on
+    // resize. During component construction (a binding-initialized
+    // verticalPanel on a side-edge startup) the Repeater may not exist
+    // yet — the startup re-parent is owned by the model's
+    // Component.onCompleted instead, so the guard simply waits.
+    onVerticalPanelChanged: {
+        if (dockRepeater === null) {
+            return;
+        }
+        dockRepeater.parent = verticalPanel ? dockColumn : dockRow;
+        dockRepeater.model = null;
+        dockRepeater.model = tasksModel;
+    }
 
-                width: root.tileEdge
-                height: root.tileEdge
+    // ---- THE one Repeater (S3.1 model + S4.1 re-parent) -------------------
+    Repeater {
+        id: dockRepeater
 
-                iconSource: model.decoration
-                appName: model.AppName || model.display
+        // model attached imperatively in tasksModel.Component.onCompleted
+        // (AFTER the persisted launcher list is applied AND after the
+        // positioner re-parent — see there). The S4.1 orientation
+        // choreography (root.onVerticalPanelChanged below) re-parents
+        // this Repeater between dockRow and dockColumn and re-attaches
+        // the model, regenerating the delegates into the new positioner —
+        // the S3.1 imperative churn-control style, triggered only by
+        // the rare user action of moving a panel between horizontal
+        // and vertical edges; a startup in either orientation re-parents
+        // BEFORE the first model attach, so the first generation of
+        // delegates lands in the right positioner with zero churn.
 
-                isLauncher: model.IsLauncher
-                isWindow: model.IsWindow
-                isStartup: model.IsStartup
-                isActive: model.IsActive
-                isMinimized: model.IsMinimized
-                isDemandingAttention: model.IsDemandingAttention
-                isGroupParent: model.IsGroupParent
-                childCount: model.ChildCount
+        // ---- S3.2/S3.3: the real delegate ---------------------------------
+        // Model-role extraction happens HERE, at the delegate site: the
+        // row's verified roles are read once and passed into TaskIcon as
+        // plain properties — the component itself stays free of model
+        // and Repeater internals (plan § 10.3). S4.1 sizing: the delegate
+        // takes the responsive effTile — the level-2 ladder output, one
+        // uniform value for every element (equal-width slots by
+        // construction); it never reads parent geometry, the positioner's
+        // implicit sizes or its own scale.
+        //
+        // S3.3: the interaction is owned HERE too (the delegate, not
+        // the leaf): the two TapHandlers below forward this delegate's
+        // CURRENT row, its live model data and the click modifiers to
+        // the ported upstream dispatcher in TaskTools.js.
+        delegate: TaskIcon {
+            id: taskDelegate
 
-                // ---- S3.3: left-click interaction ----------------------------
-                // The exact TapHandler form of the upstream delegate
-                // (plasma-desktop Task.qml:420-431): the handler owns
-                // nothing — it forwards the delegate's live row, its live
-                // model data and the click modifiers to the dispatcher,
-                // which resolves every model index synchronously at click
-                // time (no cached rows, no stored indexes — the TasksModel
-                // re-sorts and re-groups dynamically). Shift+left click is
-                // routed inside the dispatcher to the new-instance request,
-                // with an early return, so one gesture can never trigger
-                // both paths.
-                TapHandler {
-                    acceptedButtons: Qt.LeftButton
-                    onTapped: (eventPoint, button) => {
-                        TaskTools.activateTask(taskDelegate.index,
-                                                taskDelegate.model,
-                                                point.modifiers,
-                                                tasksModel);
-                    }
-                }
+            required property var model
+            required property int index
 
-                // ---- S3.3: middle-click new instance -------------------------
-                // A separate handler, so the two gestures can never trigger
-                // each other (upstream Task.qml:433-449; the default
-                // middleClickAction is NewInstance — main.xml:109-120).
-                TapHandler {
-                    acceptedButtons: Qt.MiddleButton
-                    onTapped: (eventPoint, button) => {
-                        TaskTools.requestNewInstance(taskDelegate.index,
-                                                     tasksModel);
-                    }
-                }
+            width: root.effTile
+            height: root.effTile
 
-                // ---- S3.4: right-click context menu -------------------------
-                // A third, button-separated handler: a right click can
-                // never reach the S3.3 left/middle handlers and vice
-                // versa (TapHandlers accept only their own buttons). It
-                // forwards the delegate's CURRENT row and its live
-                // model data to the host's openTaskContextMenu(), which
-                // creates the menu lazily from the taskMenuComponent.
-                // Startup rows (the transient spinner tile of an
-                // application that is already launching) open no menu —
-                // the S3.3 startup no-op convention extended to the
-                // right button.
-                TapHandler {
-                    acceptedButtons: Qt.RightButton
-                    onTapped: (eventPoint, button) => {
-                        root.openTaskContextMenu(taskDelegate,
-                                                 taskDelegate.index,
-                                                 taskDelegate.model);
-                    }
+            iconSource: model.decoration
+            appName: model.AppName || model.display
+
+            isLauncher: model.IsLauncher
+            isWindow: model.IsWindow
+            isStartup: model.IsStartup
+            isActive: model.IsActive
+            isMinimized: model.IsMinimized
+            isDemandingAttention: model.IsDemandingAttention
+            isGroupParent: model.IsGroupParent
+            childCount: model.ChildCount
+
+            // ---- S3.3: left-click interaction ----------------------------
+            // The exact TapHandler form of the upstream delegate
+            // (plasma-desktop Task.qml:420-431): the handler owns
+            // nothing — it forwards the delegate's live row, its live
+            // model data and the click modifiers to the dispatcher,
+            // which resolves every model index synchronously at click
+            // time (no cached rows, no stored indexes — the TasksModel
+            // re-sorts and re-groups dynamically). Shift+left click is
+            // routed inside the dispatcher to the new-instance request,
+            // with an early return, so one gesture can never trigger
+            // both paths.
+            TapHandler {
+                acceptedButtons: Qt.LeftButton
+                onTapped: (eventPoint, button) => {
+                    TaskTools.activateTask(taskDelegate.index,
+                                            taskDelegate.model,
+                                            point.modifiers,
+                                            tasksModel);
                 }
             }
-        }
 
-        // ---- Empty-state hint (plan § 10.5, TD-008) --------------------------
-        // With zero pins and zero windows the Repeater contributes nothing
-        // and the row — and with it the window — would collapse to a
-        // near-invisible capsule that is hard to find and grab (edit mode).
-        // The plain-text hint keeps a small, discoverable capsule until the
-        // first task appears; invisible children take no space in a Row, so
-        // the hint never widens a populated dock.
-        Text {
-            visible: tasksModel.count === 0
-            text: i18n("AeroDock is empty — launch an app to see it here")
-            color: Kirigami.Theme.textColor
-            opacity: 0.65
-            font: Kirigami.Theme.smallFont
+            // ---- S3.3: middle-click new instance -------------------------
+            // A separate handler, so the two gestures can never trigger
+            // each other (upstream Task.qml:433-449; the default
+            // middleClickAction is NewInstance — main.xml:109-120).
+            TapHandler {
+                acceptedButtons: Qt.MiddleButton
+                onTapped: (eventPoint, button) => {
+                    TaskTools.requestNewInstance(taskDelegate.index,
+                                                 tasksModel);
+                }
+            }
+
+            // ---- S3.4: right-click context menu -------------------------
+            // A third, button-separated handler: a right click can
+            // never reach the S3.3 left/middle handlers and vice
+            // versa (TapHandlers accept only their own buttons). It
+            // forwards the delegate's CURRENT row and its live
+            // model data to the host's openTaskContextMenu(), which
+            // creates the menu lazily from the taskMenuComponent.
+            // Startup rows (the transient spinner tile of an
+            // application that is already launching) open no menu —
+            // the S3.3 startup no-op convention extended to the
+            // right button.
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                onTapped: (eventPoint, button) => {
+                    root.openTaskContextMenu(taskDelegate,
+                                             taskDelegate.index,
+                                             taskDelegate.model);
+                }
+            }
         }
     }
 

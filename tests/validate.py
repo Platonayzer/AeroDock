@@ -907,14 +907,29 @@ if s3qml:
 # S3-10: S2 geometry preservation with the model present (plan § 10.5;
 # the S2-02 section re-verifies the geometry rules against the same file).
 if s3qml:
-    check("dockRow.implicitWidth + 2 * internalMargin" in s3qml,
+    # S4.1 amendment (2026-12-18): the content-driven width chain moves
+    # to its SUPERVISED form — the research § 4.2.2 prescribed replacing
+    # the raw dockRow.implicitWidth report with the computed ladder
+    # request (requestLength = n·hostFit.tile + (n−1)·hostFit.spacing +
+    # 2·internalMargin, n = model count). The intent (content-driven
+    # length) is preserved and tightened: the request is now also
+    # screen-bound (never overflow).
+    check("n * hostFit.tile + (n - 1) * hostFit.spacing" in s3qml
+          and "+ 2 * internalMargin" in s3qml,
           "S3-10 content-driven width chain intact "
-          "(dockRow.implicitWidth → Layout.preferredWidth)")
+          "(the S4.1 ladder request → Layout.preferredWidth)")
     check("placeholderCount" not in s3qml,
           "S3-10 fixed placeholder tile count removed (the Repeater is model-driven)")
-    check(re.search(r"width:\s*root\.tileEdge", s3qml) is not None
-          and re.search(r"height:\s*root\.tileEdge", s3qml) is not None,
-          "S3-10 delegate keeps the adaptive tileEdge sizing")
+    # S4.1 amendment (2026-12-18): the delegate is now sized by effTile —
+    # the S4.1 RESPONSIVE effective tile (min(tileEdge, fitTile)) derived
+    # from this same adaptive tileEdge (see the S4.1 section below). The
+    # adaptivity is strengthened, not weakened: tileEdge stays the base
+    # and remains pinned by S2-02/S3.6-08; the S4.1-05 checks additionally
+    # pin that every delegate takes the same uniform effTile slot.
+    check(re.search(r"width:\s*root\.effTile", s3qml) is not None
+          and re.search(r"height:\s*root\.effTile", s3qml) is not None,
+          "S3-10 delegate keeps the adaptive sizing "
+          "(S4.1: the responsive root.effTile derived from tileEdge)")
 
 # S3-11: the S3.1 runtime kit is safe by construction (S1-02/S2-05/S2-06
 # conventions).
@@ -1092,10 +1107,18 @@ for f in sorted(PANEL_UI_DIR.glob("*.qml")):
 # grab-able without widening a populated dock (invisible rows take no
 # space in a Row).
 if s3qml:
-    check(re.search(r"visible:\s*tasksModel\.count\s*===\s*0", s3qml) is not None,
-          "S3.2-07 empty-state hint visible only while count === 0")
-    check("AeroDock is empty" in s3qml,
-          "S3.2-07 the empty-state hint carries an explanatory text")
+    # S4.1 amendment (2026-12-18): the S3.2 TEXT hint is superseded by
+    # the S4.1 brief § 6 — the empty dock is a small TEXT-FREE capsule.
+    # The S3.2 visibility binding moves into the preferred-length
+    # ternary (count === 0 ? emptyLength : requestLength); the text is
+    # gone BY DESIGN; the capsule contract is pinned by S4.1-05/S4.1-02.
+    check("tasksModel.count === 0" in s3qml
+          and "emptyLength" in s3qml,
+          "S3.2-07 the empty state is bound to the model count "
+          "(the S4.1 capsule ternary)")
+    check("AeroDock is empty" not in s3qml,
+          "S3.2-07 (S4.1) the empty state carries no text — the S4.1 "
+          "capsule supersedes the S3.2 hint")
 
 # S3.2-08: dynamic geometry with real icons — the S2 chain, untouched:
 # a TaskIcon delegate sized by the adaptive tileEdge inside the plain
@@ -1110,9 +1133,14 @@ if s3qml:
     check("placeholderMaxSize" not in s3qml,
           "S3.2-08 the tile cap constant was renamed to iconSize "
           "(plan § 14/S3.2) — no stale name left")
-    check(re.search(r"width:\s*root\.tileEdge", s3qml) is not None
-          and re.search(r"height:\s*root\.tileEdge", s3qml) is not None,
-          "S3.2-08 the TaskIcon delegate keeps the adaptive tileEdge sizing")
+    # S4.1 amendment (2026-12-18): the delegate slot is the responsive
+    # root.effTile (uniform for every element; derived from the adaptive
+    # tileEdge — see S4.1-02/S4.1-05). The "adaptive sizing" intent is
+    # unchanged and strengthened by the fit-to-screen dimension.
+    check(re.search(r"width:\s*root\.effTile", s3qml) is not None
+          and re.search(r"height:\s*root\.effTile", s3qml) is not None,
+          "S3.2-08 the TaskIcon delegate keeps the adaptive sizing "
+          "(S4.1: the responsive root.effTile)")
     check(re.search(r"^\s*ListView\s*\{", s3qml, re.M) is None,
           "S3.2-08 no ListView (plain Row + Repeater, plan § 5.1)")
     check(re.search(r"^\s*Row\s*\{", s3qml, re.M) is not None,
@@ -2320,11 +2348,20 @@ if _s36_all_present:
     # S3.6-08: the accepted S2 geometry regression pins (the S2 chain
     # with model-driven content — the same checks the S2 kit verified
     # on target, now over the integrated S3 sources).
-    check("width: root.tileEdge" in s36_main
-          and "height: root.tileEdge" in s36_main,
-          "S3.6-08 the delegate is sized by the adaptive tileEdge")
-    check("dockRow.implicitWidth + 2 * internalMargin" in s36_main,
-          "S3.6-08 the panel length is content-driven (the S2 chain)")
+    # S4.1 amendment (2026-12-18): the delegate is sized by root.effTile —
+    # the S4.1 responsive effective tile (min(tileEdge, fitTile)); the
+    # adaptive tileEdge stays its base (pinned by the check below), and
+    # the empty-state binding is carried unchanged by the S4.1 capsule
+    # spacer (the literal below still matches the capsule Item).
+    check("width: root.effTile" in s36_main
+          and "height: root.effTile" in s36_main,
+          "S3.6-08 the delegate is sized by the responsive effTile "
+          "(S4.1; the adaptive tileEdge stays its base)")
+    check("dockRow.implicitWidth + 2 * internalMargin" in s36_main
+          or ("n * hostFit.tile + (n - 1) * hostFit.spacing" in s36_main
+              and "+ 2 * internalMargin" in s36_main),
+          "S3.6-08 the panel length is content-driven (the S2 chain; the "
+          "S4.1 ladder request form since 2026-12-18)")
     check("Layout.fillWidth: false" in s36_main
           and "Layout.fillHeight: false" in s36_main,
           "S3.6-08 fillWidth/fillHeight stay explicitly false")
@@ -2332,8 +2369,11 @@ if _s36_all_present:
           "S3.6-08 the system panel background stays disabled")
     check("Math.max(8, Math.min(iconSize, available))" in s36_main,
           "S3.6-08 the adaptive tileEdge clamp (8..iconSize) is intact")
-    check("visible: tasksModel.count === 0" in s36_main,
-          "S3.6-08 the empty-state hint binds the model count")
+    # S4.1 amendment (2026-12-18): the S3.2 empty-hint binding moves into
+    # the preferred-length ternary (count === 0 → the D3 capsule length).
+    check("tasksModel.count === 0" in s36_main,
+          "S3.6-08 the empty-state request binds the model count "
+          "(the S4.1 capsule ternary)")
     check("anchors.centerIn: parent" in s36_main,
           "S3.6-08 the dock content stays centered")
 
@@ -2461,6 +2501,366 @@ if _s36_all_present:
     check("Accessible.Icon" not in s36_icon,
           "S3.6-14 no invalid Accessible.Icon enum member in TaskIcon "
           "code (runtime-verified 2026-12-07)")
+
+# ======================================================================
+# S4.1 — Native panel integration: responsive geometry
+# (IMPLEMENTATION edition — the prepared design of the 2026-12-17
+# gated report, now landed: the two-level LADDER cascade of the S4
+# research § 4.2.2 plus the S4.1 brief § 5 corrections.)
+#
+# Structural contract: the accepted S2 adaptive tileEdge stays the
+# base; the pure function ladderFit(n, budget, tilePref, margin,
+# spacing) is applied at TWO levels — level 1 builds the screen-bound
+# fit-mode request (hostFit/requestLength; the empty model requests
+# the D3 capsule length), level 2 re-runs the ladder against the
+# length the panel actually provides (effFit/effTile/effSpacing, with
+# the null startup guard). The 16 px floor is a SIGNAL only (tinyMode,
+# never a size bound — the brief's § 5 correction of the research
+# draft's max(minTile, ...)). A vertical edge renders the SAME
+# delegate chain through the positioner twin dockColumn (plan W7),
+# re-parenting the ONE dockRepeater imperatively. No binding loops
+# (the request chain reads only n/thickness/screen geometry; the one
+# root length read lives in providedLength, read by nothing upstream).
+# The shipped ladderFit is equality-proven against the stage oracle
+# (tests/s4.1/ladder-equality.mjs vs oracle_geometry.py) — pinned here
+# structurally, executed by the kit.
+#
+# Dated amendments carried in the S3 sections (nothing weakened, the
+# project convention): S3-10 and S3.6-08 (the content-driven length
+# chain moves to the supervised ladder request form), S3.2-07 (the
+# empty state moves to the capsule ternary), S3.2-08/S3.6-08 (the
+# delegate takes the responsive effTile).
+# ======================================================================
+
+S41_DIR = ROOT / "tests" / "s4.1"
+S41_REQUIRED = [
+    "tests/s4.1/README.md",
+    "tests/s4.1/oracle_geometry.py",
+    "tests/s4.1/ladder-equality.mjs",
+    "tests/s4.1/s4.1-eval.sh",
+    "tests/s4.1/s4.1-create-multi-screen.sh",
+    "tests/s4.1/js/s4.1-create-multi-screen.js",
+    "tests/s4.1/s4.1-probe-config-dialog.sh",
+    "tests/s4.1/s4.1-multiscreen.sh",
+    "S4.1_REPORT.md",
+]
+
+
+def _qml_block(src: str, at: int) -> str:
+    """The brace-matched body starting at/after position `at`
+    (empty string when `at` is -1 or the braces never balance)."""
+    if at == -1:
+        return ""
+    i = src.find("{", at)
+    depth = 0
+    for j in range(i, len(src)):
+        if src[j] == "{":
+            depth += 1
+        elif src[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[i + 1:j]
+    return ""
+
+
+def _qml_prop_block(src: str, declaration: str) -> str:
+    """The brace-matched binding body of a computed property."""
+    return _qml_block(src, src.find(declaration))
+
+
+def _fn_block(src: str, marker: str) -> str:
+    """The brace-matched body of a JS function declaration."""
+    return _qml_block(src, src.find(marker))
+
+
+# S4.1-01: the stage kit (oracle + equality + transport + probes) and
+# the report are present; the kit results dir is ignored.
+for rel in S41_REQUIRED:
+    check((ROOT / rel).is_file(), f"S4.1-01 required file: {rel}")
+
+s41_gitignore = read(ROOT / ".gitignore") if (ROOT / ".gitignore").is_file() else ""
+check("tests/s4.1/results/" in s41_gitignore,
+      "S4.1-01 .gitignore ignores the S4.1 kit results directory")
+
+# S4.1-02: the ladder and only the ladder computes tile/spacing — the
+# pure function exists, both levels feed it, and its constants match
+# the reference oracle exactly.
+if s3qml:
+    b_ladder = _fn_block(s3qml, "function ladderFit(")
+    b_host = _qml_prop_block(s3qml, "readonly property var hostFit:")
+    b_request = _qml_prop_block(s3qml, "readonly property int requestLength:")
+    b_empty = _qml_prop_block(s3qml, "readonly property int emptyLength:")
+    b_eff = _qml_prop_block(s3qml, "readonly property var effFit:")
+
+    check(bool(b_ladder),
+          "S4.1-02 the pure ladderFit function is declared (the one "
+          "tile/spacing computation)")
+    check("function ladderFit(n, budget, tilePref, margin, spacing)" in s3qml,
+          "S4.1-02 the ladder signature matches the oracle's solve()")
+    check(re.search(r"absMinTile:\s*8", s3qml) is not None
+          and re.search(r"spacingFloor:\s*2", s3qml) is not None,
+          "S4.1-02 absMinTile: 8 and spacingFloor: 2 (the oracle floor "
+          "constants, equality-pinned)")
+    check(re.search(r"edgeSafety:\s*24", s3qml) is not None,
+          "S4.1-02 edgeSafety: 24 (the oracle's screen-edge safety)")
+    check(re.search(r"emptyEdge:\s*128", s3qml) is not None,
+          "S4.1-02 emptyEdge: 128 (the D3 empty-capsule candidate)")
+    check("tileSpacing" in s3qml and "placeholderSpacing" not in s3qml,
+          "S4.1-02 the tile gap constant is tileSpacing "
+          "(the S4.1 rename; no stale name left)")
+    check("ladderFit(n, avail, tileEdge" in b_host
+          and "ladderFit(n, providedLength, hostFit.tile" in b_eff,
+          "S4.1-02 BOTH levels feed the same ladder "
+          "(level 1: the screen-bound request; level 2: the provided length)")
+    check("avail = 2 * internalMargin + n" in b_host,
+          "S4.1-02 level 1 carries the degenerate-screen clamp (the "
+          "oracle's documented P9 exception)")
+    check("n * hostFit.tile + (n - 1) * hostFit.spacing" in b_request
+          and "+ 2 * internalMargin" in b_request,
+          "S4.1-02 the request is content-driven through the ladder "
+          "(n tiles + gaps + both margins)")
+    check("Math.max(2 * internalMargin + absMinTile" in s3qml
+          and "Math.min(emptyEdge, availLength)" in s3qml
+          and re.search(r"readonly property int emptyLength", s3qml) is not None,
+          "S4.1-02 the empty length is clamped (the oracle's E1/E2)")
+    check("(fit === null) ? hostFit : fit" in b_eff,
+          "S4.1-02 level 2 keeps the host sizes on the null guard "
+          "(the startup guard, P7)")
+    check("Math.max(1, tasksModel.count)" in b_host
+          and "Math.max(1, tasksModel.count)" in b_eff,
+          "S4.1-02 both levels guard the count as n = max(1, count)")
+
+# S4.1-03: the soft 16 px floor is a SIGNAL ONLY (the brief's § 5
+# correction of the research draft's max(minTile, ...)): tinyMode
+# exists, never feeds a size, and no 16 px bound appears inside the
+# ladder or any size binding.
+if s3qml:
+    b_ladder = _fn_block(s3qml, "function ladderFit(")
+    check(re.search(r"readonly property bool tinyMode:\s*effTile < 16",
+                    s3qml) is not None,
+          "S4.1-03 tinyMode is declared as the D2 signal (effTile < 16)")
+    check("16" not in b_ladder,
+          "S4.1-03 no 16 px bound inside ladderFit (the only floors are "
+          "absMinTile/spacingFloor — shrinking is never blocked)")
+    check("minTile" not in s3qml,
+          "S4.1-03 no minTile constant exists (16 px is not a bound)")
+    s41_size_scopes = ("delegate: TaskIcon", "    Row {", "    Column {",
+                       "Layout.preferredWidth:", "Layout.preferredHeight:",
+                       "readonly property real effTile",
+                       "readonly property real effSpacing")
+    tiny_leak = [scope for scope in s41_size_scopes
+                 if scope in s3qml
+                 and "tinyMode" in _qml_block(
+                     s3qml, s3qml.find(scope.split("\n")[0]))]
+    check(not tiny_leak,
+          "S4.1-03 tinyMode never feeds any size binding "
+          "(delegate/positioners/Layout/effTile/effSpacing)", str(tiny_leak))
+
+# S4.1-04: no binding loops — the request chain reads only independent
+# inputs; the ONE host-side read of the window's length axis lives in
+# providedLength, which nothing upstream reads back.
+if s3qml:
+    check(re.search(r"readonly property real providedLength:\s*\n?\s*"
+                    r"verticalPanel \? root\.height : root\.width",
+                    s3qml) is not None,
+          "S4.1-04 providedLength is the one transposed length read "
+          "(root.height on the vertical edge)")
+    for name41 in ("readonly property var hostFit",
+                   "readonly property int requestLength"):
+        block41 = _qml_prop_block(s3qml, name41)
+        for banned41 in ("root.width", "root.height", "providedLength",
+                         "dockRow", "dockColumn", "implicitWidth",
+                         "implicitHeight"):
+            check(banned41 not in block41,
+                  f"S4.1-04 the {name41.split()[-1]} chain never reads "
+                  f"'{banned41}' (loop-free request)")
+    # emptyLength is a one-line expression: internalMargin, absMinTile,
+    # emptyEdge, availLength only — never the window length.
+    check("providedLength" not in s3qml[
+              s3qml.find("readonly property int emptyLength"):
+              s3qml.find("// ---- S4.1 Level 2")]
+          and re.search(r"readonly property int emptyLength:\s*\n?\s*"
+                        r"Math\.max", s3qml) is not None,
+          "S4.1-04 the emptyLength chain never reads 'providedLength' "
+          "(loop-free request)")
+    lay_w41 = s3qml[s3qml.find("Layout.preferredWidth:"):
+                    s3qml.find("Layout.preferredHeight:")]
+    lay_h41 = s3qml[s3qml.find("Layout.preferredHeight:"):
+                    s3qml.find("    // ---- Own background")]
+    for name41, block41 in (("preferredWidth", lay_w41),
+                            ("preferredHeight", lay_h41)):
+        for banned41 in ("root.width", "root.height", "providedLength",
+                        "implicitWidth", "implicitHeight"):
+            check(banned41 not in block41,
+                  f"S4.1-04 Layout.{name41} never reads '{banned41}' "
+                  "(the request may not depend on the window length)")
+    b_ladder = _fn_block(s3qml, "function ladderFit(")
+    check("root." not in b_ladder and "dockRow" not in b_ladder
+          and "dockColumn" not in b_ladder,
+          "S4.1-04 ladderFit stays pure (no root/positioner references "
+          "— the equality test re-hosts it in a bare scope)")
+    b_deleg41 = _qml_block(s3qml, s3qml.find("delegate: TaskIcon"))
+    for banned41 in ("parent.width", "parent.height", "implicitWidth",
+                     "implicitHeight", "scale"):
+        check(banned41 not in b_deleg41,
+              f"S4.1-04 the delegate never reads '{banned41}'")
+
+# S4.1-05: the consumers — every delegate takes the uniform responsive
+# slot; both positioners take the uniform gap; the empty state is the
+# count ternary on the preferred length.
+if s3qml:
+    check("width: root.effTile" in s3qml
+          and "height: root.effTile" in s3qml,
+          "S4.1-05 the delegate slot is the uniform responsive effTile")
+    check(s3qml.count("spacing: root.effSpacing") == 2,
+          "S4.1-05 BOTH positioners (Row and the Column twin) take the "
+          "uniform effSpacing")
+    check("tasksModel.count === 0" in lay_w41
+          and "root.emptyLength" in lay_w41
+          and "root.requestLength" in lay_w41,
+          "S4.1-05 the preferred length is the empty-capsule/request "
+          "ternary on the model count")
+
+# S4.1-06: the vertical twin (plan W7: the row becomes a column) and
+# the one-Repeater orientation choreography.
+if s3qml:
+    check(re.search(r"^\s*Column\s*\{", s3qml, re.M) is not None,
+          "S4.1-06 the vertical positioner twin (Column) exists")
+    check("id: dockColumn" in s3qml and "id: dockRow" in s3qml,
+          "S4.1-06 the positioner twins are named (dockRow/dockColumn)")
+    check("visible: !root.verticalPanel" in s3qml
+          and "visible: root.verticalPanel" in s3qml,
+          "S4.1-06 exactly one positioner is visible per orientation")
+    check(re.search(r"ColumnLayout\s*\{", s3qml) is None,
+          "S4.1-06 no ColumnLayout (the S2 D3 lesson applies to both axes)")
+    check("dockRepeater.parent = root.verticalPanel ? dockColumn : dockRow"
+          in s3qml,
+          "S4.1-06 the one Repeater is re-parented imperatively "
+          "(startup, before the model attach)")
+    oc41 = _qml_block(s3qml, s3qml.find("Component.onCompleted:"))
+    oc41_par = oc41.find("dockRepeater.parent")
+    oc41_model = oc41.find("dockRepeater.model = tasksModel")
+    oc41_load = oc41.find("launcherList = Plasmoid.configuration.pinnedLaunchers")
+    check(oc41_par != -1 and oc41_model != -1 and oc41_par < oc41_model,
+          "S4.1-06 the startup re-parent precedes the model attach "
+          "(first delegate generation lands in the right positioner)")
+    check(oc41_load != -1 and oc41_load < oc41_model,
+          "S4.1-06 the S3.1 order is intact (persisted list before attach)")
+    check("onVerticalPanelChanged:" in s3qml
+          and "dockRepeater.model = null" in s3qml,
+          "S4.1-06 the edge-move choreography re-parents and re-attaches "
+          "the one Repeater")
+    check("dockRepeater === null" in s3qml,
+          "S4.1-06 the choreography is construction-safe (null guard)")
+
+# S4.1-07: the banned-technique list of the brief (§ 2) over the new
+# code — no effects/shaders/layering in the panel host (the whole-
+# package Timer/polling bans of S3.6-09 keep holding over the file).
+if s3qml:
+    for banned41 in ("ShaderEffect", "MultiEffect", "FastBlur",
+                     "layer:", "layer.enabled"):
+        check(banned41 not in s3qml,
+              f"S4.1-07 no '{banned41}' in the panel host "
+              "(no effects/layering — S4.2 scope)")
+
+# S4.1-08: the oracle + the equality test — the shipped ladder is the
+# verified algorithm, not a lookalike.
+s41_oracle_path = S41_DIR / "oracle_geometry.py"
+s41_oracle = read(s41_oracle_path) if s41_oracle_path.is_file() else ""
+if s41_oracle:
+    for marker41 in ("def solve(", "def host_cascade(", "def eff_cascade(",
+                     "def empty_length(", "--emit-cases", "EDGE_SAFETY = 24",
+                     "EMPTY_EDGE = 128", "ABS_MIN = 8", "SPACING_FLOOR = 2",
+                     "MIN_TILE = 16"):
+        check(marker41 in s41_oracle,
+              f"S4.1-08 the reference oracle defines '{marker41}'")
+    # the QML constants must equal the oracle's (a static twin of the
+    # runtime equality assertion)
+    check(re.search(r"absMinTile:\s*8", s3qml) is not None
+          and "ABS_MIN = 8" in s41_oracle
+          and re.search(r"spacingFloor:\s*2", s3qml) is not None
+          and "SPACING_FLOOR = 2" in s41_oracle,
+          "S4.1-08 the QML floor constants match the oracle's")
+s41_eq_path = S41_DIR / "ladder-equality.mjs"
+s41_eq = read(s41_eq_path) if s41_eq_path.is_file() else ""
+if s41_eq:
+    for marker41 in ("function ladderFit(", "main.qml", "oracle_geometry.py",
+                     "--emit-cases", "absMinTile", "spacingFloor"):
+        check(marker41 in s41_eq,
+              f"S4.1-08 the equality test binds '{marker41}' (the REAL "
+              "shipped ladder against the oracle)")
+
+# S4.1-09: the kit scripts are safe by construction (the S1/S2/S3
+# conventions; the multi-screen helper and the inspector are read-only,
+# the creators back up first, the probe never touches the product tree).
+for rel41 in ("s4.1-eval.sh", "s4.1-create-multi-screen.sh",
+              "s4.1-probe-config-dialog.sh", "s4.1-multiscreen.sh"):
+    p41 = S41_DIR / rel41
+    if p41.is_file():
+        src41 = read(p41)
+        check(src41.startswith("#!"), f"S4.1-09 {rel41} has a shebang")
+        # the probe script carries a long documentation header before its
+        # strict-mode line (verified: set -euo pipefail at line 38) — the
+        # convention is the STRICT MODE ITSELF, not its line number.
+        check(any(line.startswith("set -e")
+                  for line in src41.splitlines()[:60]),
+              f"S4.1-09 {rel41} uses strict mode (set -e)")
+check("[AERODOCK-S4.1]" in read(S41_DIR / "s4.1-eval.sh")
+      and "[AERODOCK-S4.1]" in read(S41_DIR / "s4.1-probe-config-dialog.sh")
+      and "[AERODOCK-S4.1]" in read(S41_DIR / "js" / "s4.1-create-multi-screen.js"),
+      "S4.1-09 the kit tags its output with [AERODOCK-S4.1]")
+check("s1-backup-config.sh" in read(S41_DIR / "s4.1-create-multi-screen.sh"),
+      "S4.1-09 the multi-screen creator backs up the config first")
+ms41 = read(S41_DIR / "s4.1-multiscreen.sh")
+check("kwriteconfig6" not in ms41 and "sed -i" not in ms41,
+      "S4.1-09 the multi-screen inspector is read-only")
+probe41 = read(S41_DIR / "s4.1-probe-config-dialog.sh")
+check("org.aerodock.panel.probe" in probe41 and "--remove-teardown" in probe41,
+      "S4.1-09 the config-dialog probe runs under its own throwaway id "
+      "and is fully removable")
+check("mktemp" in probe41,
+      "S4.1-09 the probe builds only in a temp dir (the product tree is "
+      "never the experiment)")
+
+# S4.1-10: the constraint pins — nothing Plasma owns gets an
+# AeroDock-side setting; the product keeps NO config UI before S4.6.
+check(not (PANEL_UI_DIR / "configGeneral.qml").is_file()
+      and not (PANEL_UI_DIR / "config.qml").is_file(),
+      "S4.1-10 no config UI in the product package "
+      "(S4.6 designs it, informed by the probe)")
+
+# S4.1-11: the kit README carries the runtime matrix (W1–W12 mapped to
+# the brief's § 10–§ 11 scenarios), the § 0 status banner of the landed
+# implementation, the S3.6 § G.5 closer and the honest-status markers.
+s41_readme_path = S41_DIR / "README.md"
+if s41_readme_path.is_file():
+    r41 = read(s41_readme_path)
+    for marker41 in ("W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8",
+                     "W9", "W10", "W11", "W12",
+                     "G.5", "NOT TESTED", "USER CONFIRMATION",
+                     "kpackagetool6", "Rollback", "oracle_geometry.py",
+                     "ladder-equality.mjs"):
+        check(marker41 in r41,
+              f"S4.1-11 tests/s4.1/README.md contains '{marker41}'")
+
+# S4.1-12: S4.1_REPORT.md carries the stage contract and one of the
+# four verdicts, and records the § G.5 gate status explicitly.
+s41_report_path = ROOT / "S4.1_REPORT.md"
+if s41_report_path.is_file():
+    rep41 = read(s41_report_path)
+    for marker41 in ("A. Summary", "B. The responsive geometry model",
+                     "C. Implementation",
+                     "D. Empty state and vertical orientation",
+                     "E. Tests", "F. Research checks", "G. Multi-screen",
+                     "H. Known limitations and decisions",
+                     "I. User checklist", "J. Git status",
+                     "NOT TESTED", "USER CONFIRMATION", "G.5",
+                     "ladderFit", "oracle"):
+        check(marker41 in rep41,
+              f"S4.1-12 S4.1_REPORT.md contains '{marker41}'")
+    check(re.search(r"S4\.1 (PASSED|PASSED WITH MINOR ISSUES|BLOCKED|FAILED)",
+                    rep41) is not None,
+          "S4.1-12 S4.1_REPORT.md states one of the four verdicts")
 
 # ---------------------------------------------------------------- summary
 print()
