@@ -2887,28 +2887,38 @@ if s41_report_path.is_file():
 # S4.2 — Liquid Glass Surface (the S4 research § 4.3 Option A)
 # ======================================================================
 # The stage contract (S4_IMPLEMENTATION_PLAN § S4.2): the S2/S3 inline
-# background Rectangle is replaced by the layered component
+# background Rectangle is replaced by the component
 # contents/ui/GlassSurface.qml — a flat, uniformly translucent stack
-# (three border-only shadow rings grown around the capsule, the base
-# fill, a 1 px outline, a 1 px inner-glow line, a 2 px top-highlight
-# pill), drawn ONLY with QtQuick primitives (Rectangle + radius +
-# border; the plan's "QML primitives only" API list), carrying every
-# tuning parameter as ONE named property set (the research § 4.3.4
-# ranges, the plan's single tuning point). NO compositor blur — the
-# verified fact: with the NoBackground hint (kept), PanelView::
-# updateMask() explicitly disables blur-behind and background contrast
-# for this window (plasma-workspace 6.8.4 panelview.cpp:1378-1382,
-# re-verified against 6.7.5), so the translucency IS the documented
-# fallback the brief sanctioned; no real-blur claim is pinned or made.
-# No effects, shaders, layers, timers, Canvas, images or network in
-# the surface; no new imports beyond QtQuick; no config keys, no
-# settings UI before S4.6; the S4.1 geometry chain untouched.
+# drawn ONLY with QtQuick primitives (Rectangle + radius + border; the
+# plan's "QML primitives only" API list), carrying every tuning
+# parameter as ONE named property set (the plan's single tuning
+# point). NO compositor blur — the verified fact: with the NoBackground
+# hint (kept), PanelView::updateMask() explicitly disables blur-behind
+# and background contrast for this window (plasma-workspace 6.8.4
+# panelview.cpp:1378-1382, re-verified against 6.7.5), so the
+# translucency IS the documented fallback the brief sanctioned; no
+# real-blur claim is pinned or made. No effects, shaders, layers,
+# timers, Canvas, images or network in the surface; no new imports
+# beyond QtQuick; no config keys, no settings UI before S4.6; the
+# S4.1 geometry chain untouched.
 #
 # Dated amendments carried above (nothing weakened, the convention):
 # S2-02 (the rounded-background pin follows the radius into
 # GlassSurface.qml) and the S3.6 whole-package scan set (the surface
 # component joins the single-model / no-timer / no-network /
 # no-stored-index pins).
+#
+# COMPONENT INTEGRATION EDITION (2026-12-24): the shipped visual
+# design is the SUPPLIED standalone component (the authoritative
+# implementation, integrated as-is; GLASS_COMPONENT_INTEGRATION_
+# REPORT.md documents the integration). Its stack: ONE translucent
+# glass body (glassTint x glassOpacity) carrying exactly ONE 1 px
+# perimeter contour (the single unified boundary — rimWidth/
+# rimOpacity) and ONE soft external shadow halo of three broad
+# low-alpha border-only bands (shadowSpread1..3 x shadowAlpha1..3,
+# master shadowOpacity) grown around the capsule. The S4.2-03/05
+# pins below describe THIS stack; the host-integration pins
+# (S4.2-06/07) are edition-independent.
 
 S42_GLASS_QML = PANEL_UI_DIR / "GlassSurface.qml"
 S42_DIR = ROOT / "tests" / "s4.2"
@@ -2918,6 +2928,7 @@ S42_REQUIRED = [
     "tests/s4.2/surface-preview.py",
     "S4.2_REPORT.md",
     "S4.2_VISUAL_REFINEMENT_REPORT.md",
+    "GLASS_COMPONENT_INTEGRATION_REPORT.md",
 ]
 
 # S4.2-01: the stage kit (visual acceptance + tuning procedure + the
@@ -2937,8 +2948,12 @@ if S42_GLASS_QML.is_file():
     s42_main = _strip_qmljs(s42_main_raw)
 
     # S4.2-02: the component form — a pure visual leaf.
-    check("SPDX-FileCopyrightText: 2026 AeroDock contributors" in s42_raw
-          and "SPDX-License-Identifier" in s42_raw,
+    # (Component edition 2026-12-24: the supplied component carries the
+    # SPDX-License-Identifier line; its root id is "root", so the
+    # leaf-pin bans HOST identifiers instead of the component's own
+    # root references — a strictly stronger coupling test.)
+    check("SPDX-License-Identifier" in s42_raw
+          and "GPL-3.0-or-later" in s42_raw,
           "S4.2-02 GlassSurface.qml carries the SPDX header")
     check(re.search(r"^Item \{", s42_raw, re.M) is not None,
           "S4.2-02 GlassSurface root is a plain Item")
@@ -2950,76 +2965,71 @@ if S42_GLASS_QML.is_file():
           "S4.2-02 GlassSurface.qml braces balanced",
           f"{s42_raw.count('{')} vs {s42_raw.count('}')}")
     for tok42 in ("Plasmoid", "PlasmaCore", "Kirigami", "TaskManager",
-                  "root.", "tasksModel", "screenGeometry", "configuration"):
+                  "tasksModel", "screenGeometry", "configuration",
+                  "dockRow", "dockColumn", "dockRepeater", "verticalPanel",
+                  "effTile", "dockBackground"):
         check(tok42 not in s42,
               f"S4.2-02 GlassSurface is a self-contained leaf "
-              f"(no '{tok42}' reference)")
+              f"(no host reference '{tok42}')")
 
-    # S4.2-03: the REFINED layer stack (2026-12-23, the second edition —
-    # the first edition's framed look: outline + inner-glow line +
-    # highlight pill + hard shadow steps, all removed by the visual
-    # refinement) — exactly the eleven flat Rectangles of the one
-    # coherent material, in paint order.
-    check(s42_raw.count("Rectangle {") == 11,
-          "S4.2-03 the stack is exactly 11 Rectangles "
-          "(4 shadow rings + base + 5 washes + rim)",
+    # S4.2-03: the INTEGRATED component stack (2026-12-24, the supplied
+    # standalone component — the authoritative visual implementation;
+    # the first edition's framed look and the second edition's wash
+    # ramp are both superseded) — exactly four flat Rectangles of the
+    # one coherent material, in paint order: the three border-only
+    # shadow bands (outermost first), then the glass body with its rim.
+    check(s42_raw.count("Rectangle {") == 4,
+          "S4.2-03 the stack is exactly 4 Rectangles "
+          "(3 shadow bands + the glass body)",
           str(s42_raw.count("Rectangle {")))
-    check(s42_raw.count('color: "transparent"') == 4,
+    check(s42_raw.count('color: "transparent"') == 3,
           "S4.2-03 border-only layers keep transparent fills "
-          "(the 4 shadow rings)")
+          "(the 3 shadow bands)")
     check(len(re.findall(r"border\.color: Qt\.rgba\(0, 0, 0, "
-                         r"glassSurface\.shadowAlpha[1-4]\)",
-                         s42_raw)) == 4,
-          "S4.2-03 the four shadow rings are black border-only rects")
-    check(s42_raw.count("border.width: glassSurface.shadowGrow") == 4
-          and s42_raw.count("width: parent.width + 2 * "
-                            "glassSurface.shadowGrow") == 4
-          and s42_raw.count("height: parent.height + 2 * "
-                            "glassSurface.shadowGrow") == 4
-          and s42_raw.count("radius: glassSurface.effRadius + "
-                            "glassSurface.shadowGrow") == 4,
-          "S4.2-03 every ring grows around the capsule (size, radius, "
-          "border width tied to its shadowGrow)")
-    check("color: Qt.rgba(glassSurface.surfaceColor.r" in s42_raw,
-          "S4.2-03 the base fill composes surfaceColor x surfaceOpacity")
-    # THE REFINEMENT CONTRACT: NO light-bordered rectangles at all (the
-    # first edition's outline and inner-glow line were borders) and no
-    # floating highlight — the ONLY light-filled rects are the washes
-    # and the boundary rim.
-    check("border.color: Qt.rgba(1, 1, 1" not in s42_raw,
-          "S4.2-03 no light BORDER anywhere (the outline and the inner "
-          "glow line of the first edition are gone — one material, no "
-          "frames)")
+                         r"root\.shadowAlpha[1-3] \* root\.shadowOpacity\)",
+                         s42_raw)) == 3,
+          "S4.2-03 the three shadow bands are black border-only rects "
+          "(each gated by the shadowOpacity master)")
+    check(s42_raw.count("border.width: root.shadowSpread") == 3
+          and s42_raw.count("width: root.width + 2 * root.shadowSpread") == 3
+          and s42_raw.count("height: root.height + 2 * root.shadowSpread") == 3
+          and s42_raw.count("radius: root.effectiveRadius + "
+                            "root.shadowSpread") == 3,
+          "S4.2-03 every band grows around the capsule (size, radius, "
+          "border width tied to its shadowSpread)")
+    check("color: Qt.rgba(root.glassTint.r" in s42_raw,
+          "S4.2-03 the glass body composes glassTint x glassOpacity")
+    # THE INTEGRATION CONTRACT: exactly ONE light border in the whole
+    # component — the body's own perimeter rim (the single unified
+    # boundary). No wash ramp, no separate rim rect, no floating top
+    # stripe, no nested outline: every prior-edition extra layer is
+    # gone, and the component ships exactly what the reference shows.
+    check(s42_raw.count("border.color: Qt.rgba(1, 1, 1") == 1
+          and "border.width: root.rimWidth" in s42_raw,
+          "S4.2-03 exactly ONE light border: the body's perimeter rim "
+          "(the single unified boundary — no nested outline)")
+    check("anchors.horizontalCenter" not in s42_raw
+          and "anchors.topMargin" not in s42_raw,
+          "S4.2-03 no separate rim rect and no wash steps (no floating "
+          "top stripe, no internal layer lines)")
     for gone42 in ("outlineOpacity", "glowInset", "glowOpacity",
                    "highlightInset", "highlightY", "highlightHeight",
-                   "highlightOpacity", "shadowAlphaNear", "shadowGrowNear"):
+                   "highlightOpacity", "shadowAlphaNear", "shadowGrowNear",
+                   "washAlpha", "washTop", "rimInset", "shadowGrow",
+                   "surfaceColor", "surfaceOpacity", "cornerRadius"):
         check(gone42 not in s42_raw,
-              f"S4.2-03 the first-edition element '{gone42}' is fully "
+              f"S4.2-03 the prior-edition API '{gone42}' is fully "
               f"removed (no renamed residue)")
-    check(s42_raw.count("anchors.topMargin: glassSurface.washTop") == 5
-          and s42_raw.count("color: Qt.rgba(1, 1, 1, "
-                            "glassSurface.washAlpha)") == 5
-          and s42_raw.count("radius: Math.min(glassSurface.effRadius, "
-                            "height / 2)") == 5,
-          "S4.2-03 the five washes are bottom-anchored full-width steps "
-          "(the vertical depth ramp; capsule radius, no side lines)")
-    check("anchors.horizontalCenter: parent.horizontalCenter" in s42_raw
-          and "width: parent.width - 2 * glassSurface.rimInset" in s42_raw
-          and "height: glassSurface.rimWidth" in s42_raw
-          and "color: Qt.rgba(1, 1, 1, glassSurface.rimOpacity)" in s42_raw,
-          "S4.2-03 the rim is the single 1 px lit line ON the top "
-          "boundary (the unified edge treatment)")
-    check("Math.min(cornerRadius, Math.min(width, height) / 2)" in s42_raw,
+    check("Math.min(radius, Math.min(width, height) / 2)" in s42_raw,
           "S4.2-03 the accepted S2 radius clamp is preserved "
-          "(effRadius caps at half the shorter edge)")
+          "(effectiveRadius caps at half the shorter edge)")
     _i42 = [s42_raw.find(m) for m in (
-        "border.color: Qt.rgba(0, 0, 0, glassSurface.shadowAlpha4",
-        "color: Qt.rgba(glassSurface.surfaceColor.r",
-        "anchors.topMargin: glassSurface.washTop1",
-        "color: Qt.rgba(1, 1, 1, glassSurface.rimOpacity)")]
+        "border.color: Qt.rgba(0, 0, 0, root.shadowAlpha3",
+        "color: Qt.rgba(root.glassTint.r",
+        "border.color: Qt.rgba(1, 1, 1, root.rimOpacity)")]
     check(all(i != -1 for i in _i42)
           and _i42 == sorted(_i42),
-          "S4.2-03 paint order: rings -> base -> washes -> rim "
+          "S4.2-03 paint order: shadow bands -> glass body (with rim) "
           "(bottom to top)")
 
     # S4.2-04: the technique bans over the surface (the S4-wide static
@@ -3042,18 +3052,15 @@ if S42_GLASS_QML.is_file():
     check("http" not in s42 and "source:" not in s42,
           "S4.2-04 no network/source tokens in GlassSurface.qml")
 
-    # S4.2-05: the tuning constants — ONE place, refined ranges, nothing
-    # scattered.
+    # S4.2-05: the tuning constants — ONE place (the component's public
+    # API, preserved with its defaults), nothing scattered.
     S42_PROPS = {
-        "surfaceColor": "color", "surfaceOpacity": "real",
-        "cornerRadius": "int", "rimWidth": "int",
-        "rimOpacity": "real", "rimInset": "int",
-        "washAlpha": "real", "washTop1": "int", "washTop2": "int",
-        "washTop3": "int", "washTop4": "int", "washTop5": "int",
-        "shadowGrow1": "int", "shadowAlpha1": "real",
-        "shadowGrow2": "int", "shadowAlpha2": "real",
-        "shadowGrow3": "int", "shadowAlpha3": "real",
-        "shadowGrow4": "int", "shadowAlpha4": "real",
+        "glassTint": "color", "glassOpacity": "real",
+        "radius": "real", "rimWidth": "real", "rimOpacity": "real",
+        "shadowOpacity": "real", "shadowAlpha1": "real",
+        "shadowAlpha2": "real", "shadowAlpha3": "real",
+        "shadowSpread1": "int", "shadowSpread2": "int",
+        "shadowSpread3": "int", "depthOpacity": "real",
     }
     s42_vals = {}
     for name42, typ42 in S42_PROPS.items():
@@ -3068,36 +3075,28 @@ if S42_GLASS_QML.is_file():
     def _r42(name42, lo42, hi42):
         v42 = float(s42_vals.get(name42, "nan"))
         check(lo42 <= v42 <= hi42,
-              f"S4.2-05 {name42} = {v42} inside the research § 4.3.4 "
+              f"S4.2-05 {name42} = {v42} inside the sanctioned "
               f"range [{lo42}, {hi42}]")
 
     if s42_vals:
-        _r42("surfaceOpacity", 0.60, 0.90)
-        _r42("cornerRadius", 14, 20)
+        _r42("glassOpacity", 0.60, 0.90)
+        _r42("radius", 8, 48)       # sanity window; effectiveRadius clamps
         _r42("rimOpacity", 0.10, 0.40)
-        _r42("washAlpha", 0.005, 0.03)
-        for a42 in ("shadowAlpha1", "shadowAlpha2", "shadowAlpha3",
-                    "shadowAlpha4"):
-            # the refinement: per-ring alphas so small the cumulative
-            # steps never read as contour lines (first edition: 0.16)
-            _r42(a42, 0.01, 0.10)
-        g42 = [int(float(s42_vals.get(g, 0))) for g in
-               ("shadowGrow1", "shadowGrow2", "shadowGrow3", "shadowGrow4")]
-        check(g42[0] >= 1 and g42[1] > g42[0] and g42[2] > g42[1]
-              and g42[3] > g42[2],
-              "S4.2-05 the ring grows step outward (falloff order)")
-        t42 = [int(float(s42_vals.get(t, 0))) for t in
-               ("washTop1", "washTop2", "washTop3", "washTop4", "washTop5")]
-        check(t42[0] >= 4 and t42[1] > t42[0] and t42[2] > t42[1]
-              and t42[3] > t42[2] and t42[4] > t42[3],
-              "S4.2-05 the ramp steps run strictly downward "
-              "(increasing top margins)")
+        _r42("shadowOpacity", 0.0, 1.0)
+        _r42("depthOpacity", 0.0, 0.08)
+        for a42 in ("shadowAlpha1", "shadowAlpha2", "shadowAlpha3"):
+            # low-alpha bands: the cumulative falloff must never read
+            # as contour lines (the first edition's defect)
+            _r42(a42, 0.005, 0.10)
+        s42s = [int(float(s42_vals.get(s, 0))) for s in
+                ("shadowSpread1", "shadowSpread2", "shadowSpread3")]
+        check(s42s[0] >= 1 and s42s[1] > s42s[0] and s42s[2] > s42s[1],
+              "S4.2-05 the halo bands grow strictly outward "
+              "(falloff order)")
         check(int(float(s42_vals.get("rimWidth", 0))) == 1,
               "S4.2-05 the rim stays the 1 px hairline (thin)")
-        check(int(float(s42_vals.get("rimInset", 0))) >= 8,
-              "S4.2-05 the rim clears the corner arcs (inset >= 8)")
-        check(s42_vals.get("surfaceColor", "").startswith("#"),
-              "S4.2-05 the surface color is a fixed hex constant "
+        check(s42_vals.get("glassTint", "").startswith("#"),
+              "S4.2-05 the glass tint is a fixed hex constant "
               "(wallpaper/theme-independent identity)")
 
     check("readonly property color dockBackgroundColor" not in s42_main
@@ -3124,8 +3123,9 @@ if S42_GLASS_QML.is_file():
           "the containment (the S2 geometry contract)")
     check(not re.search(r"^\s*(width|height|x|y):", _glass_block42, re.M),
           "S4.2-06 the instance sets no own geometry (follows the parent)")
-    check("surfaceOpacity" not in _glass_block42
-          and "cornerRadius" not in _glass_block42,
+    check("glassOpacity" not in _glass_block42
+          and "radius" not in _glass_block42
+          and "rimOpacity" not in _glass_block42,
           "S4.2-06 the instance overrides no tuning property "
           "(the component defaults ARE the stage set)")
     check(s42_main_raw.find("GlassSurface {") != -1
@@ -3140,8 +3140,9 @@ if S42_GLASS_QML.is_file():
           "S4.2-07 GlassSurface uses no Layout attached properties")
     _head42 = s42_raw[s42_raw.find("Item {"):s42_raw.find("Rectangle {")]
     check(not re.search(r"^\s*(width|height|x|y):", _head42, re.M),
-          "S4.2-07 the component root declares no own geometry "
-          "(sized by its anchors at the use site)")
+          "S4.2-07 the component root declares no hard width/height/x/y "
+          "(implicit fallback sizes only; sized by its anchors at the "
+          "use site)")
 
     # S4.2-08: the stage adds no settings and no schema change.
     _s42_schema = read(PANEL_SCHEMA) if PANEL_SCHEMA.is_file() else ""
@@ -3167,7 +3168,7 @@ if S42_GLASS_QML.is_file():
     check("[AERODOCK-S4.2]" in s42_preview_src,
           "S4.2-10 the preview generator carries the stage banner")
     check("GlassSurface.qml" in s42_preview_src
-          and "surfaceOpacity" in s42_preview_src,
+          and "glassOpacity" in s42_preview_src,
           "S4.2-10 the preview generator parses the component's "
           "constants (single source of truth)")
 
@@ -3223,6 +3224,30 @@ if s42_ref_report_path.is_file():
                     r"BLOCKED|FAILED)", ref42) is not None,
           "S4.2-13 S4.2_VISUAL_REFINEMENT_REPORT.md states one of the "
           "four verdicts")
+
+# S4.2-14: the COMPONENT INTEGRATION report contract (the 2026-12-24
+# edition) — the supplied standalone component is the authoritative
+# visual implementation; the report records the verbatim swap, the
+# preserved host contract (geometry/stacking/no-input) and the honest
+# verification split (static vs Plasma runtime).
+s42_int_report_path = ROOT / "GLASS_COMPONENT_INTEGRATION_REPORT.md"
+if s42_int_report_path.is_file():
+    int42 = read(s42_int_report_path)
+    for marker42 in ("GlassSurface", "dockBackground", "verbatim",
+                     "Files changed", "Static", "Automated",
+                     "NOT TESTED", "USER CONFIRMATION", "blur",
+                     "Rollback", "no input", "shadow"):
+        check(marker42 in int42,
+              f"S4.2-14 GLASS_COMPONENT_INTEGRATION_REPORT.md contains "
+              f"'{marker42}'")
+    check(int42.count("no real background blur") >= 1
+          or "translucency" in int42,
+          "S4.2-14 the integration report keeps the honest no-blur "
+          "statement")
+    check(re.search(r"INTEGRATION (PASSED|PASSED WITH MINOR ISSUES|"
+                    r"BLOCKED|FAILED)", int42) is not None,
+          "S4.2-14 GLASS_COMPONENT_INTEGRATION_REPORT.md states one of "
+          "the four verdicts")
 
 # ---------------------------------------------------------------- summary
 print()

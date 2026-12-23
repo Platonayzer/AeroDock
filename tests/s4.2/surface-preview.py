@@ -12,11 +12,13 @@
 # implementation — the same discipline as tests/s4.1/ladder-equality.mjs
 # reading ladderFit out of main.qml).
 #
-# Second edition (the 2026-12-23 visual refinement): the stack is the
-# refined one — four soft shadow rings, the single medium-dark fill,
-# the five-wash vertical depth ramp and the boundary-coincident 1 px
-# rim (the first edition's outline / inner-glow line / highlight pill
-# are gone; see S4.2_VISUAL_REFINEMENT_REPORT.md).
+# Component integration edition (2026-12-24): the stack is the
+# SUPPLIED standalone component's — the authoritative visual
+# implementation (one translucent dark glass body carrying exactly one
+# 1 px perimeter rim, plus the three broad low-alpha border-only
+# shadow bands grown around the capsule; the first edition's outline /
+# inner-glow line / highlight pill and the second edition's wash ramp
+# are all gone — see GLASS_COMPONENT_INTEGRATION_REPORT.md).
 #
 # What this is NOT: it is not a Plasma render and not a runtime check.
 # It approximates the scene-graph compositing (flat RGBA layers, same
@@ -65,12 +67,11 @@ def parse_properties(path: Path) -> dict:
 
 
 REQUIRED = [
-    "surfaceColor", "surfaceOpacity", "cornerRadius",
-    "rimWidth", "rimOpacity", "rimInset",
-    "washAlpha", "washTop1", "washTop2", "washTop3", "washTop4",
-    "washTop5",
-    "shadowGrow1", "shadowAlpha1", "shadowGrow2", "shadowAlpha2",
-    "shadowGrow3", "shadowAlpha3", "shadowGrow4", "shadowAlpha4",
+    "glassTint", "glassOpacity", "radius",
+    "rimWidth", "rimOpacity",
+    "shadowOpacity", "shadowSpread1", "shadowAlpha1",
+    "shadowSpread2", "shadowAlpha2", "shadowSpread3", "shadowAlpha3",
+    "depthOpacity",
 ]
 
 # The geometry constants mirrored from main.qml (S2/S4.1, for realism only)
@@ -138,49 +139,43 @@ def _icon(dr, x: int, y: int, col) -> None:
 def draw_surface(wall: Image.Image, x0: int, y0: int, dw: int, dh: int,
                  p: dict, icons: bool = False, n: int = 0,
                  vertical: bool = False) -> None:
-    r = min(p["cornerRadius"], min(dw, dh) // 2)
+    r = max(0, min(p["radius"], min(dw, dh) / 2))
 
     def layer() -> tuple:
         im = Image.new("RGBA", wall.size, (0, 0, 0, 0))
         return im, ImageDraw.Draw(im)
 
-    # 1. shadow rings (border-only, grown; outermost first)
-    for grow, a in ((p["shadowGrow4"], p["shadowAlpha4"]),
-                    (p["shadowGrow3"], p["shadowAlpha3"]),
-                    (p["shadowGrow2"], p["shadowAlpha2"]),
-                    (p["shadowGrow1"], p["shadowAlpha1"])):
-        if a <= 0 or grow <= 0:
+    # 1. the shadow halo: three broad low-alpha border-only bands
+    #    (outermost first; each gated by the shadowOpacity master)
+    for spread, a in ((p["shadowSpread3"], p["shadowAlpha3"]),
+                      (p["shadowSpread2"], p["shadowAlpha2"]),
+                      (p["shadowSpread1"], p["shadowAlpha1"])):
+        a = a * p["shadowOpacity"]
+        if a <= 0 or spread <= 0:
             continue
         im, dr = layer()
         dr.rounded_rectangle(
-            [x0 - grow, y0 - grow, x0 + dw + grow, y0 + dh + grow],
-            radius=r + grow, outline=(0, 0, 0, int(round(a * 255))),
-            width=grow)
+            [x0 - spread, y0 - spread, x0 + dw + spread, y0 + dh + spread],
+            radius=r + spread, outline=(0, 0, 0, int(round(a * 255))),
+            width=spread)
         wall.alpha_composite(im)
-    # 2. the base fill
+    # 2. the glass body: ONE translucent fill (no rim yet)
     im, dr = layer()
-    dr.rounded_rectangle([x0, y0, x0 + dw, y0 + dh], radius=r,
-                         fill=p["surfaceColor"] +
-                         (int(round(p["surfaceOpacity"] * 255)),))
+    dr.rounded_rectangle(
+        [x0, y0, x0 + dw, y0 + dh], radius=r,
+        fill=p["glassTint"] + (int(round(p["glassOpacity"] * 255)),))
     wall.alpha_composite(im)
-    # 3. the wash stack (bottom-anchored, full width, capsule radius)
-    for top in (p["washTop1"], p["washTop2"], p["washTop3"],
-                p["washTop4"], p["washTop5"]):
-        a = p["washAlpha"]
-        if a <= 0 or top >= dh:
-            continue
-        wh = dh - top
-        im, dr = layer()
-        dr.rounded_rectangle([x0, y0 + top, x0 + dw, y0 + dh],
-                             radius=min(r, wh // 2),
-                             fill=(255, 255, 255, int(round(a * 255))))
-        wall.alpha_composite(im)
-    # 4. the boundary rim (1 px line on the top edge)
+    # 3. ...carrying its ONE 1 px perimeter rim (QML border semantics:
+    #    the rim draws ON TOP of the fill — a separate border-only
+    #    outline composited after the body, never instead of it; the
+    #    single unified boundary — not a separate line, not a nested
+    #    outline)
     if p["rimOpacity"] > 0 and p["rimWidth"] > 0:
         im, dr = layer()
-        dr.rectangle([x0 + p["rimInset"], y0,
-                      x0 + dw - p["rimInset"], y0 + p["rimWidth"]],
-                     fill=(255, 255, 255, int(round(p["rimOpacity"] * 255))))
+        dr.rounded_rectangle(
+            [x0, y0, x0 + dw, y0 + dh], radius=r,
+            outline=(255, 255, 255, int(round(p["rimOpacity"] * 255))),
+            width=max(1, int(round(p["rimWidth"]))))
         wall.alpha_composite(im)
 
     if icons and n > 0:

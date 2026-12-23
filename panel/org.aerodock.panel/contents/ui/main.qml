@@ -71,31 +71,30 @@
     the row becomes a column, plan W7: render-correct, polish D11).
 
     Surface, stage S4.2 — the Liquid Glass surface (the S4 research
-    § 4.3 Option A; refined 2026-12-23 after the first edition read
-    as a framed panel: a 1 px outline ON the silhouette, a second
-    1 px light line 2 px inside it, a floating 2 px highlight pill
-    near the top edge and shadow-ring alpha steps big enough to read
-    as extra contours — the "triple outline" and the separate top
-    line, all four sources in GlassSurface.qml itself). The refined
-    component contents/ui/GlassSurface.qml draws ONE coherent glass
-    material: a single translucent medium-dark fill (#2c3036 @
-    0.84, the measured reference tint — lighter than the first
-    edition's near-black), a five-wash vertical depth ramp (bottom-
-    anchored steps of ΔL ≈ 3-4: a darker band under the top edge
-    brightening into the body — no gradient, no line-reading step),
-    a single 1 px lit rim exactly ON the top boundary (the one
-    unified edge treatment, not a floating stripe), and a four-ring
-    border-only drop shadow whose tiny per-ring alphas make the
-    falloff read as one soft halo. All FLAT uniform-alpha QML
-    primitives (no gradients, no shaders, no layers, no effects).
+    § 4.3 Option A; component edition 2026-12-24: the visual design is
+    the supplied standalone component, integrated as the authoritative
+    implementation — the earlier first-edition framed look and the
+    2026-12-23 refinement are documented in S4.2_REPORT.md and
+    S4.2_VISUAL_REFINEMENT_REPORT.md, superseded by
+    GLASS_COMPONENT_INTEGRATION_REPORT.md). The integrated component
+    contents/ui/GlassSurface.qml (a pure-QtQuick leaf; the host owns
+    geometry and stacking) draws ONE coherent glass material: a single
+    translucent dark body (#272a30 @ 0.84) carrying exactly ONE 1 px
+    perimeter contour (white @ 0.19 — the single unified boundary, not
+    a floating stripe and not a nested outline), plus a soft external
+    contact shadow of three broad, low-alpha border-only bands grown
+    12/6/2 px around the capsule (0.015/0.025/0.035 black — one soft
+    halo, not multiple frames). All FLAT uniform-alpha QML primitives
+    (no gradients, no shaders, no layers, no effects).
     NO compositor blur: with NoBackground, PanelView::updateMask()
     explicitly disables blur-behind and background contrast for this
     window (verified, plasma-workspace 6.8.4
     panelview.cpp:1378-1382; same in 6.7.5), and the translucency
     IS the documented fallback. The surface keeps the accepted
-    geometry contract: it fills the containment, the radius keeps
-    the S2 clamp (cornerRadius capped at half the shorter edge), it
-    owns no input handling, and it is painted before the content.
+    geometry contract: it fills the containment, the radius is
+    clamped to half the shorter edge (the component's
+    effectiveRadius), it owns no input handling, and it is painted
+    before the content.
 
     The containment keeps the S0 contract (root type ContainmentItem,
     package org.aerodock.panel, type Panel) and the S2 geometry model:
@@ -338,12 +337,15 @@ ContainmentItem {
     readonly property int spacingFloor: 2   // uniform tile-gap compression floor
     readonly property int edgeSafety: 24     // screen-edge safety margin, per side (candidate)
     readonly property int emptyEdge: 128     // D3: empty-capsule length (~8 gridUnit; tuning candidate)
-    // S4.2 (2026-12-23): the S2.4 background constants (dockBackgroundColor,
-    // dockBackgroundOpacity, dockCornerRadius) moved into GlassSurface.qml
-    // — the surface's radius/opacity/outline tuning lives at the ONE
-    // tuning point the plan § S4.2 prescribes (the component's named
-    // properties). The radius DEFAULT (16) and the accepted S2 radius
-    // clamp are unchanged (see GlassSurface.qml).
+    // S4.2 (2026-12-23; component edition 2026-12-24): the S2.4
+    // background constants (dockBackgroundColor, dockBackgroundOpacity,
+    // dockCornerRadius) moved into GlassSurface.qml — the surface's
+    // radius/opacity/rim/shadow tuning lives at the ONE tuning point the
+    // plan § S4.2 prescribes (the component's named properties). The
+    // accepted S2 radius CLAMP is unchanged (the component's
+    // effectiveRadius caps the requested radius at half the shorter
+    // edge; the supplied component's default radius is 24 — see
+    // GlassSurface.qml).
 
     // ---- Adaptive tile edge (S2-KIT-V3, user report 2026-12-02) -------------
     // The tile size follows the panel THICKNESS axis instead of being a
@@ -519,17 +521,18 @@ ContainmentItem {
     // Independent geometry: fills the containment item. The native
     // floating margin (the gap between the window and the screen edge)
     // lives OUTSIDE this item and is managed by Plasma (PanelView
-    // floating paddings, 8 px by default) — the surface's own shadow
-    // rings paint into that transparent ring of window space (nothing
-    // in the shell's Panel.qml clips them; see GlassSurface.qml).
-    // S4.2 (refined 2026-12-23): the S2/S3 single Rectangle is drawn
-    // by the layered GlassSurface component (research § 4.3 Option A:
-    // ONE translucent medium-dark fill, the five-wash vertical depth
-    // ramp, the single 1 px boundary rim and the four-ring soft
-    // shadow; NO compositor blur — NoBackground disables it at the
-    // PanelView level, verified). The radius/opacity/outline tuning
-    // moved into the component; the geometry contract did NOT change:
-    // anchors.fill of the containment, the accepted S2 radius clamp,
+    // floating paddings, 8 px by default) — the surface's own soft
+    // shadow bands paint into that transparent ring of window space
+    // (nothing in the shell's Panel.qml clips them; see
+    // GlassSurface.qml).
+    // S4.2 (component edition 2026-12-24): the S2/S3 single Rectangle
+    // is drawn by the supplied standalone GlassSurface component
+    // (research § 4.3 Option A: ONE translucent dark body carrying
+    // ONE 1 px perimeter contour, plus a three-band soft external
+    // shadow halo; NO compositor blur — NoBackground disables it at
+    // the PanelView level, verified). All tuning lives in the
+    // component; the geometry contract did NOT change: anchors.fill
+    // of the containment, the radius clamp at half the shorter edge,
     // no input handling, painted before the dock content below.
     GlassSurface {
         id: dockBackground
