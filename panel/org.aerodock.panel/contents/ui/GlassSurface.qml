@@ -1,21 +1,18 @@
 /*
     SPDX-License-Identifier: GPL-3.0-or-later
 
-    AeroDock Liquid Glass Surface — glossy / viscous material edition.
+    AeroDock Glass Surface: dark frosted glass with a hairline rim.
 
-    Qt 6 / QtQuick only. The host owns geometry and stacking.
-    This component simulates a dark glass material with layered gradients,
-    broad curved reflections, a restrained luminous rim and a soft halo.
-
-    IMPORTANT:
-    - This is a material treatment, not true compositor blur/refraction.
-    - The existing AeroDock NoBackground panel contract disables
-      blur-behind for this PanelView on the supported Plasma path.
-    - No timers, animations, shaders, images, C++, input handlers or
-      additional processes are used.
+    Blur, two ways:
+      compositorBlur: true  - the host has KWin blur-behind enabled
+      backdrop: someItem    - the background is an Item in the same window
+                              (never an ancestor of this one); call
+                              refresh() when it changes or the dock moves
+    With neither, the glass stays nearly opaque.
 */
 
 import QtQuick
+import QtQuick.Effects
 
 Item {
     id: root
@@ -23,163 +20,203 @@ Item {
     implicitWidth: 320
     implicitHeight: 76
 
-    // Public tuning API
-    property color glassTint: "#171b22"
-    property real glassOpacity: 0.94
-    property real radius: 25
+    property Item backdrop: null
+    property bool compositorBlur: false
+    property real blurAmount: 1.0
 
-    // The rim is one continuous contour, with restrained brightness.
-    property real rimOpacity: 0.34
+    property color glassTint: "#101012"
+    property real glassOpacity: backdrop || compositorBlur ? 0.52 : 0.90
+    property real radius: 24
+
+    property real rimOpacity: 0.50
     property real rimWidth: 1.0
 
-    // Material depth and specular reflections.
     property real bodyDepth: 1.0
     property real upperReflection: 1.0
-    property real lowerReflection: 0.55
-    property real sideReflection: 0.75
+    property real lowerReflection: 1.0
+    property real sideReflection: 1.0
+    property real frost: 0.0             // kept for compatibility, unused
 
-    // Soft external shadow halo.
     property real shadowOpacity: 1.0
-    property real shadowAlpha1: 0.075
-    property real shadowAlpha2: 0.045
-    property real shadowAlpha3: 0.022
-    property int shadowSpread1: 2
-    property int shadowSpread2: 6
-    property int shadowSpread3: 12
+    property real shadowAlpha1: 0.20
+    property real shadowAlpha2: 0.14
+    property real shadowAlpha3: 0.05
+    property int shadowSpread1: 4
+    property int shadowSpread2: 14
+    property int shadowSpread3: 28
 
     readonly property real effectiveRadius:
         Math.max(0, Math.min(radius, Math.min(width, height) / 2))
+    readonly property int bleed: 48      // extra backdrop, so blur has no dark edges
+    readonly property int pad: Math.max(shadowSpread1, shadowSpread2, shadowSpread3) + 6
 
-    // One broad, soft external halo. These low-alpha bands should merge
-    // visually into a shadow, never read as three separate outlines.
-    Rectangle {
-        anchors.centerIn: parent
-        width: root.width + 2 * root.shadowSpread3
-        height: root.height + 2 * root.shadowSpread3
-        radius: root.effectiveRadius + root.shadowSpread3
-        color: "transparent"
-        border.width: root.shadowSpread3
-        border.color: Qt.rgba(0.0, 0.0, 0.0,
-                              root.shadowAlpha3 * root.shadowOpacity)
+    readonly property string paintKey: [width, height, glassTint, glassOpacity,
+        effectiveRadius, rimOpacity, rimWidth, bodyDepth, upperReflection,
+        lowerReflection, sideReflection, shadowOpacity, shadowAlpha1,
+        shadowAlpha2, shadowAlpha3, shadowSpread1, shadowSpread2,
+        shadowSpread3].join()
+    onPaintKeyChanged: { shade.requestPaint(); face.requestPaint() }
+
+    function refresh() {
+        if (!backdrop)
+            return
+        const p = root.mapToItem(backdrop, 0, 0)
+        grab.sourceRect = Qt.rect(p.x - bleed, p.y - bleed,
+                                  width + 2 * bleed, height + 2 * bleed)
+        grab.scheduleUpdate()
+    }
+    onBackdropChanged: Qt.callLater(refresh)
+    onXChanged: Qt.callLater(refresh)
+    onYChanged: Qt.callLater(refresh)
+    onWidthChanged: Qt.callLater(refresh)
+    onHeightChanged: Qt.callLater(refresh)
+    Component.onCompleted: Qt.callLater(refresh)
+
+    function path(ctx, x, y, w, h, r) {
+        r = Math.max(0, Math.min(r, w / 2, h / 2))
+        ctx.beginPath()
+        ctx.moveTo(x + r, y)
+        ctx.arcTo(x + w, y, x + w, y + h, r)
+        ctx.arcTo(x + w, y + h, x, y + h, r)
+        ctx.arcTo(x, y + h, x, y, r)
+        ctx.arcTo(x, y, x + w, y, r)
+        ctx.closePath()
     }
 
-    Rectangle {
-        anchors.centerIn: parent
-        width: root.width + 2 * root.shadowSpread2
-        height: root.height + 2 * root.shadowSpread2
-        radius: root.effectiveRadius + root.shadowSpread2
-        color: "transparent"
-        border.width: root.shadowSpread2
-        border.color: Qt.rgba(0.0, 0.0, 0.0,
-                              root.shadowAlpha2 * root.shadowOpacity)
+    function white(a) {
+        return "rgba(255,255,255," + Math.max(0, Math.min(1, a)).toFixed(4) + ")"
     }
 
-    Rectangle {
-        anchors.centerIn: parent
-        width: root.width + 2 * root.shadowSpread1
-        height: root.height + 2 * root.shadowSpread1
-        radius: root.effectiveRadius + root.shadowSpread1
-        color: "transparent"
-        border.width: root.shadowSpread1
-        border.color: Qt.rgba(0.0, 0.0, 0.0,
-                              root.shadowAlpha1 * root.shadowOpacity)
+    // Shadow: smooth rings strictly outside the glass
+    Canvas {
+        id: shade
+        x: -root.pad
+        y: -root.pad
+        width: root.width + 2 * root.pad
+        height: root.height + 2 * root.pad
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.reset()
+            ctx.translate(root.pad, root.pad)
+            const layers = [[root.shadowSpread3, root.shadowAlpha3, 6],
+                            [root.shadowSpread2, root.shadowAlpha2, 3],
+                            [root.shadowSpread1, root.shadowAlpha1, 1]]
+            for (const [spread, alpha, drop] of layers) {
+                for (let i = 0; i < spread; ++i) {
+                    const t = 1 - (i + 0.5) / spread
+                    const o = i + 0.5
+                    root.path(ctx, -o, -o + drop * i / spread, root.width + 2 * o,
+                              root.height + 2 * o, root.effectiveRadius + o)
+                    ctx.lineWidth = 1.15
+                    ctx.strokeStyle = "rgba(0,0,0,"
+                        + (alpha * t * t * root.shadowOpacity).toFixed(4) + ")"
+                    ctx.stroke()
+                }
+            }
+        }
     }
 
-    // Main glass volume: a dark, multi-stop body instead of a flat grey fill.
-    Rectangle {
-        id: glassBody
+    // Blurred backdrop, cut to the rounded shape
+    Item {
+        visible: root.backdrop !== null
+        x: -root.bleed
+        y: -root.bleed
+        width: root.width + 2 * root.bleed
+        height: root.height + 2 * root.bleed
+
+        ShaderEffectSource {
+            id: grab
+            anchors.fill: parent
+            sourceItem: root.backdrop
+            live: false
+            visible: false
+        }
+        Item {
+            id: mask
+            anchors.fill: parent
+            layer.enabled: true
+            visible: false
+            Rectangle {
+                x: root.bleed
+                y: root.bleed
+                width: root.width
+                height: root.height
+                radius: root.effectiveRadius
+                color: "black"
+            }
+        }
+        MultiEffect {
+            anchors.fill: parent
+            source: grab
+            autoPaddingEnabled: false
+            blurEnabled: true
+            blur: root.blurAmount
+            blurMax: 48
+            saturation: 0.12
+            maskEnabled: true
+            maskSource: mask
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
+        }
+    }
+
+    // Tint, light and rim
+    Canvas {
+        id: face
         anchors.fill: parent
-        radius: root.effectiveRadius
-        opacity: root.bodyDepth
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.reset()
+            const w = root.width, h = root.height, r = root.effectiveRadius
+            if (w <= 0 || h <= 0)
+                return
 
-        gradient: Gradient {
-            orientation: Gradient.Vertical
-            GradientStop { position: 0.00; color: Qt.rgba(0.34, 0.38, 0.45, root.glassOpacity * 0.48) }
-            GradientStop { position: 0.08; color: Qt.rgba(0.17, 0.20, 0.26, root.glassOpacity * 0.92) }
-            GradientStop { position: 0.34; color: Qt.rgba(0.105, 0.125, 0.165, root.glassOpacity) }
-            GradientStop { position: 0.68; color: Qt.rgba(0.075, 0.090, 0.125, root.glassOpacity) }
-            GradientStop { position: 0.92; color: Qt.rgba(0.13, 0.15, 0.19, root.glassOpacity * 0.96) }
-            GradientStop { position: 1.00; color: Qt.rgba(0.30, 0.33, 0.39, root.glassOpacity * 0.52) }
-        }
-    }
+            ctx.save()
+            root.path(ctx, 0, 0, w, h, r)
+            ctx.clip()
 
-    // Broad upper-left reflection. Its elliptical fade creates a soft,
-    // curved reflection rather than a straight horizontal highlight line.
-    Rectangle {
-        width: root.width * 0.78
-        height: root.height * 0.82
-        x: -root.width * 0.13
-        y: -root.height * 0.30
-        radius: height / 2
-        rotation: 17
-        opacity: root.upperReflection
-        gradient: Gradient {
-            orientation: Gradient.Vertical
-            GradientStop { position: 0.00; color: Qt.rgba(0.92, 0.96, 1.0, 0.18) }
-            GradientStop { position: 0.28; color: Qt.rgba(0.74, 0.81, 0.92, 0.105) }
-            GradientStop { position: 0.70; color: Qt.rgba(0.55, 0.64, 0.78, 0.035) }
-            GradientStop { position: 1.00; color: Qt.rgba(0.45, 0.55, 0.70, 0.0) }
-        }
-    }
+            const c = root.glassTint
+            ctx.fillStyle = Qt.rgba(c.r, c.g, c.b, root.glassOpacity)
+            ctx.fillRect(0, 0, w, h)
 
-    // A wide, dim central reflection adds a sense of curved volume.
-    Rectangle {
-        width: root.width * 0.92
-        height: root.height * 0.48
-        x: root.width * 0.08
-        y: root.height * 0.24
-        radius: height / 2
-        rotation: -7
-        opacity: root.sideReflection
-        gradient: Gradient {
-            orientation: Gradient.Vertical
-            GradientStop { position: 0.00; color: Qt.rgba(0.72, 0.79, 0.90, 0.0) }
-            GradientStop { position: 0.40; color: Qt.rgba(0.70, 0.78, 0.91, 0.045) }
-            GradientStop { position: 0.68; color: Qt.rgba(0.82, 0.88, 0.98, 0.065) }
-            GradientStop { position: 1.00; color: Qt.rgba(0.72, 0.80, 0.92, 0.0) }
-        }
-    }
+            // Soft light falling from the top
+            const top = ctx.createLinearGradient(0, 0, 0, h)
+            top.addColorStop(0.0, root.white(0.13 * root.upperReflection))
+            top.addColorStop(0.5, root.white(0.035 * root.upperReflection))
+            top.addColorStop(1.0, root.white(0.012 * root.lowerReflection))
+            ctx.fillStyle = top
+            ctx.fillRect(0, 0, w, h)
 
-    // Lower curved bounce light. Kept subtle so the glass stays dark.
-    Rectangle {
-        width: root.width * 0.70
-        height: root.height * 0.42
-        x: root.width * 0.25
-        y: root.height * 0.66
-        radius: height / 2
-        opacity: root.lowerReflection
-        gradient: Gradient {
-            orientation: Gradient.Vertical
-            GradientStop { position: 0.00; color: Qt.rgba(0.68, 0.75, 0.88, 0.0) }
-            GradientStop { position: 0.58; color: Qt.rgba(0.74, 0.81, 0.93, 0.035) }
-            GradientStop { position: 1.00; color: Qt.rgba(0.90, 0.94, 1.0, 0.13) }
-        }
-    }
+            // One broad diagonal sheen on the left
+            const sheen = ctx.createLinearGradient(0, 0, w * 0.45, h * 1.6)
+            sheen.addColorStop(0.0, root.white(0.075 * root.sideReflection))
+            sheen.addColorStop(0.6, root.white(0))
+            ctx.fillStyle = sheen
+            ctx.fillRect(0, 0, w, h)
+            ctx.restore()
 
-    // The single continuous edge contour. The gradient varies its
-    // luminosity around the capsule; it is not a second inset frame.
-    Rectangle {
-        anchors.fill: parent
-        radius: root.effectiveRadius
-        color: "transparent"
-        border.width: root.rimWidth
-        border.color: Qt.rgba(0.82, 0.88, 0.98, root.rimOpacity)
-    }
+            // Hairline rim, brightest at top-left and bottom-right
+            const k = root.rimOpacity, o = root.rimWidth / 2
+            const rim = ctx.createLinearGradient(0, 0, w, h)
+            rim.addColorStop(0.00, root.white(k * 1.25))
+            rim.addColorStop(0.22, root.white(k * 0.55))
+            rim.addColorStop(0.55, root.white(k * 0.30))
+            rim.addColorStop(0.82, root.white(k * 0.45))
+            rim.addColorStop(1.00, root.white(k * 1.0))
+            root.path(ctx, o, o, w - 2 * o, h - 2 * o, r - o)
+            ctx.lineWidth = root.rimWidth
+            ctx.strokeStyle = rim
+            ctx.stroke()
 
-    // Restrained specular glint at the lower edge, integrated into the rim.
-    // It is short, soft and inset; never a full-width top stripe.
-    Rectangle {
-        width: root.width * 0.42
-        height: Math.max(1, root.rimWidth)
-        x: root.width * 0.29
-        y: root.height - root.rimWidth - 1
-        radius: height / 2
-        opacity: 0.42
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.0) }
-            GradientStop { position: 0.5; color: Qt.rgba(0.92, 0.96, 1.0, 0.32) }
-            GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.0) }
+            // Thin inner highlight that gives the edge its thickness
+            const inner = ctx.createLinearGradient(0, 0, 0, h)
+            inner.addColorStop(0.0, root.white(0.11 * root.bodyDepth))
+            inner.addColorStop(0.3, root.white(0))
+            inner.addColorStop(1.0, root.white(0.04 * root.bodyDepth))
+            root.path(ctx, 1.5, 1.5, w - 3, h - 3, r - 1.5)
+            ctx.lineWidth = 1
+            ctx.strokeStyle = inner
+            ctx.stroke()
         }
     }
 }

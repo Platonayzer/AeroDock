@@ -1,6 +1,10 @@
 # Build directory (cmake -B build)
 build/
 
+# Python bytecode (the authoring test kits)
+__pycache__/
+*.pyc
+
 # Editor / IDE artifacts
 .kdev4/
 .vscode/

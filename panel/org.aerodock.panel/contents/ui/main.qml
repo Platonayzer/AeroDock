@@ -71,35 +71,35 @@
     the row becomes a column, plan W7: render-correct, polish D11).
 
     Surface, stage S4.2 — the Liquid Glass surface (the S4 research
-    § 4.3 Option A; component edition 2, 2026-12-24, the glossy /
-    viscous material: the supplied standalone component is the
-    authoritative implementation — it replaces the first component
-    edition, which rendered as a flat grey plate (a uniform
-    translucency with no material depth — the user's reported
-    defect; the earlier first-edition framed look and the 2026-12-23
-    refinement are documented in S4.2_REPORT.md and
-    S4.2_VISUAL_REFINEMENT_REPORT.md; the component editions are
-    documented in GLASS_COMPONENT_INTEGRATION_REPORT.md). The
-    integrated component contents/ui/GlassSurface.qml (a
-    pure-QtQuick leaf; the host owns geometry and stacking) draws
-    ONE coherent glass material with layered depth: a dark
-    multi-stop vertical glass body (six gradient stops around the
-    0.94 glassOpacity core), three broad CURVED translucent gradient
-    reflections (upper-left, wide central, lower bounce — the
-    fluidity and the gloss), ONE continuous light perimeter contour
-    (0.82/0.88/0.98 @ 0.34) plus a restrained lower-edge glint, and
-    a soft external contact shadow of three broad low-alpha
-    border-only bands grown 12/6/2 px around the capsule
-    (0.022/0.045/0.075 black — one soft halo, not multiple frames).
-    All QtQuick primitives only (Rectangle + Gradient; no shaders,
-    no effects, no layers, no timers, no images).
-    NO compositor blur: with NoBackground, PanelView::updateMask()
-    explicitly disables blur-behind and background contrast for this
-    window (verified, plasma-workspace 6.8.4
-    panelview.cpp:1378-1382; same in 6.7.5), and the translucency
-    IS the documented fallback. The surface keeps the accepted
-    geometry contract: it fills the containment, the radius is
-    clamped to half the shorter edge (the component's
+    § 4.3 Option A; component edition 3, 2026-12-25, the compositor
+    blur edition: the supplied standalone component is the
+    authoritative implementation — it supersedes edition 2, the
+    glossy / viscous gradient material, whose translucency without
+    real blur read as a nearly opaque plate (the user's reported
+    defect; the edition history is documented in S4.2_REPORT.md,
+    S4.2_VISUAL_REFINEMENT_REPORT.md and
+    GLASS_COMPONENT_INTEGRATION_REPORT.md, the edition-3 integration
+    in S4.2_COMPOSITOR_BLUR_REPORT.md). A real panel on Wayland
+    cannot see what is under it, so the BLUR IS THE COMPOSITOR'S
+    JOB: the host enables KWin blur-behind by giving up the
+    NoBackground contract (see the backgroundHints block below —
+    the exact PanelView mechanism, verified against
+    plasma-workspace), and the integrated component
+    contents/ui/GlassSurface.qml declares compositorBlur: true,
+    which drops its glass body to the 0.52 translucency meant for
+    compositor-blurred content showing through (0.90 without any
+    blur path — the honest fallback; the component also offers an
+    in-window `backdrop` blur path for hosts that DO own their
+    background, not usable by a Wayland panel). The material itself
+    is Canvas-painted: three soft ring shadows grown around the
+    capsule, the dark glass tint, a soft top light, one broad
+    diagonal sheen, a hairline rim gradient (brightest at the
+    top-left and bottom-right corners) and a thin inner highlight —
+    every layer drawn from the LIVE width/height through paintKey
+    (a width/height/property signature that triggers the repaint),
+    so the light features track every dock resize. The accepted
+    geometry contract is kept: the surface fills the containment,
+    the radius is clamped to half the shorter edge (the component's
     effectiveRadius), it owns no input handling, and it is painted
     before the content.
 
@@ -120,11 +120,13 @@
         (verified in plasma-desktop 6.8.3 views/Panel.qml:275-304; the
         stock panel does the same explicit-boolean pattern);
       * the background is drawn here (rounded, translucent — since S4.2
-        by the layered GlassSurface component) and the system panel
-        background is disabled via
-        Plasmoid.backgroundHints: NoBackground — the standard
-        FrameSvg background then gets an empty imagePath in the shell
-        Panel.qml;
+        by the layered GlassSurface component) and, since the
+        compositor blur edition, the system panel background is
+        TRANSLUCENT rather than disabled: Plasmoid.backgroundHints
+        is TranslucentBackground, so the shell Panel.qml keeps its
+        FrameSvg background visible UNDER the glass and KWin blurs
+        what is behind that frame — see the backgroundHints block
+        below for the exact verified mechanism;
       * stage S3.1 replaced the fixed placeholder tile count with the
         real task data: the centered Row below is now driven by exactly
         one TaskManager.TasksModel — the S2 sizing chain is untouched,
@@ -307,11 +309,47 @@ ContainmentItem {
         }
     }
 
-    // ---- System panel background OFF (S2.4) ------------------------------
-    // NoBackground makes the shell Panel.qml use an empty imagePath for
-    // every panel-background FrameSvg (verified: views/Panel.qml:155-180),
-    // so only the dock's own rounded rectangle is visible.
-    Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
+    // ---- System panel background TRANSLUCENT (S2.4 -> S4.2 compositor
+    // blur edition, 2026-12-25) ------------------------------------------
+    // S2.4 disabled the system panel background entirely (NoBackground:
+    // the shell Panel.qml then uses an empty imagePath for every
+    // panel-background FrameSvg, verified: views/Panel.qml). The price,
+    // verified in plasma-workspace 6.8.4 (panelview.cpp:1378-1382) and
+    // re-verified against master (shell/panelview.cpp, updateMask()):
+    // NoBackground makes PanelView call
+    // KWindowEffects::enableBlurBehind(this, false) UNCONDITIONALLY —
+    // the compositor blur-behind for this window is switched off, and
+    // without compositor blur a Wayland panel cannot show what is
+    // under it (the window does not see the wallpaper), so any glass
+    // material stays nearly opaque. That was the reported S4.2 defect.
+    //
+    // The fix is the hint itself: with any NON-NoBackground hint,
+    // updateMask() instead calls
+    // KWindowEffects::enableBlurBehind(this, m_theme.blurBehindEnabled(),
+    //                                mask)
+    // where the mask is the shell's panelMask — the rounded silhouette
+    // of the drawn panel background frame (views/Panel.qml), and the
+    // theme gate blurBehindEnabled() defaults to TRUE (libplasma
+    // Plasma::Theme: the [BlurBehindEffect] enabled key of the theme's
+    // metadata.desktop, default true — Breeze does not disable it).
+    // TranslucentBackground is the semantically exact choice: the
+    // shell draws its translucent `widgets/panel-background` FrameSvg
+    // under the dock (its tint now part of the stack, theme-dependent)
+    // and KWin blurs everything behind that frame. The GlassSurface
+    // component paints our glass material ON TOP of that layer and,
+    // told compositorBlur: true, drops to the 0.52 translucency meant
+    // for blurred content showing through.
+    //
+    // Trade-offs, accepted with the edition (the report documents
+    // them): the stock background frame is visible under the glass
+    // (same rounded silhouette; a strongly-opaque theme panel
+    // background would mute the blur — judge on the kit's V7 row),
+    // and the blur region is the STOCK frame's silhouette, not the
+    // component's own radius — the two are visually coextensive while
+    // the radii stay close. Panel opacity mode (stock setting,
+    // default Adaptive) still governs when the translucent variant
+    // is drawn: in Opaque mode the solid svg covers the blur.
+    Plasmoid.backgroundHints: PlasmaCore.Types.TranslucentBackground
 
     // ---- Orientation (S2.6) ------------------------------------------------
     // Single place where orientation-dependent sizing is decided. The
@@ -344,15 +382,15 @@ ContainmentItem {
     readonly property int spacingFloor: 2   // uniform tile-gap compression floor
     readonly property int edgeSafety: 24     // screen-edge safety margin, per side (candidate)
     readonly property int emptyEdge: 128     // D3: empty-capsule length (~8 gridUnit; tuning candidate)
-    // S4.2 (2026-12-23; component edition 2, 2026-12-24): the S2.4
+    // S4.2 (2026-12-23; component editions 2-3): the S2.4
     // background constants (dockBackgroundColor, dockBackgroundOpacity,
     // dockCornerRadius) moved into GlassSurface.qml — the surface's
     // radius/opacity/rim/reflection/shadow tuning lives at the ONE
     // tuning point the plan § S4.2 prescribes (the component's named
     // properties). The accepted S2 radius CLAMP is unchanged (the
     // component's effectiveRadius caps the requested radius at half
-    // the shorter edge; the supplied component's default radius is
-    // 25 — see GlassSurface.qml).
+    // the shorter edge; the supplied compositor-blur edition's
+    // default radius is 24 — see GlassSurface.qml).
 
     // ---- Adaptive tile edge (S2-KIT-V3, user report 2026-12-02) -------------
     // The tile size follows the panel THICKNESS axis instead of being a
@@ -529,24 +567,39 @@ ContainmentItem {
     // floating margin (the gap between the window and the screen edge)
     // lives OUTSIDE this item and is managed by Plasma (PanelView
     // floating paddings, 8 px by default) — the surface's own soft
-    // shadow bands paint into that transparent ring of window space
+    // ring shadows paint into that transparent ring of window space
     // (nothing in the shell's Panel.qml clips them; see
     // GlassSurface.qml).
-    // S4.2 (component edition 2, 2026-12-24 — the glossy / viscous
-    // material): the S2/S3 single Rectangle is drawn by the supplied
-    // standalone GlassSurface component (research § 4.3 Option A:
-    // a dark multi-stop gradient glass body, three curved gradient
-    // reflections, ONE continuous perimeter contour and a three-band
-    // soft external shadow halo; NO compositor blur — NoBackground
-    // disables it at the PanelView level, verified). All tuning lives
-    // in the component; the geometry contract did NOT change:
-    // anchors.fill of the containment, the radius clamp at half the
-    // shorter edge, no input handling, painted before the dock
-    // content below.
+    // S4.2 (component edition 3, 2026-12-25 — the compositor blur
+    // edition): the surface is the supplied standalone GlassSurface
+    // component (a QtQuick leaf; the host owns geometry and
+    // stacking), painting the dark frosted-glass material — ring
+    // shadows, tint, top light, one diagonal sheen, a hairline rim —
+    // from the live size through its paintKey. The instance declares
+    // the compositor path: with backgroundHints now TranslucentBackground
+    // (see the block above), KWin blurs behind the stock translucent
+    // frame UNDER this glass, and compositorBlur: true selects the
+    // 0.52 glass translucency meant for that blurred content. The
+    // component's OTHER blur path (the in-window `backdrop` grab) is
+    // deliberately NOT used here: a Wayland panel cannot see the
+    // wallpaper, so there is no in-window backdrop to blur — no
+    // `backdrop` is ever set. No tuning property is overridden: the
+    // component defaults ARE the stage set. The geometry contract
+    // did NOT change: anchors.fill of the containment, the radius
+    // clamp at half the shorter edge, no input handling, painted
+    // before the dock content below.
     GlassSurface {
         id: dockBackground
 
         anchors.fill: parent
+
+        // S4.2 compositor blur edition: the host has KWin blur-behind
+        // enabled (the TranslucentBackground hint above), so the glass
+        // runs at the translucency meant for compositor-blurred
+        // content showing through (0.52; without this flag the
+        // component falls back to the nearly-opaque 0.90 material —
+        // the reported defect).
+        compositorBlur: true
     }
 
     // ---- Dock content (S2.3 row, S3.1 model, S3.2 delegate) -----------------

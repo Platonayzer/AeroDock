@@ -569,8 +569,27 @@ if S2_PANEL_QML.is_file():
     check(re.search(r"^ContainmentItem \{", s2qml, re.M) is not None,
           "S2-02 panel root is still ContainmentItem (S0 contract kept)")
     check("PlasmoidItem" not in s2qml, "S2-02 no PlasmoidItem in the panel")
-    check("Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground" in s2qml,
-          "S2-02 system panel background disabled via NoBackground")
+    # DATED AMENDMENT (2026-12-25, S4.2 compositor blur edition): the
+    # hint flips from NoBackground to TranslucentBackground. With
+    # NoBackground, PanelView::updateMask() UNCONDITIONALLY disabled
+    # KWin blur-behind for this window (verified, plasma-workspace
+    # 6.8.4 panelview.cpp:1378-1382; re-verified against master
+    # shell/panelview.cpp), and without compositor blur a Wayland
+    # panel cannot show the wallpaper under its glass — the reported
+    # S4.2 defect. TranslucentBackground keeps the shell's translucent
+    # panel background (and its blur mask) under the dock; the glass
+    # component runs at the blur translucency. See the backgroundHints
+    # block in main.qml and S4.2_COMPOSITOR_BLUR_REPORT.md.
+    check("Plasmoid.backgroundHints: PlasmaCore.Types.TranslucentBackground"
+          in s2qml,
+          "S2-02 system panel background TRANSLUCENT (the S4.2 compositor "
+          "blur amendment; NoBackground unconditionally disabled KWin "
+          "blur-behind)")
+    check("Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground"
+          not in s2qml,
+          "S2-02 the NoBackground hint line is fully retired (blur-behind "
+          "enabled — the S4.2 compositor blur amendment; the comments "
+          "keep the mechanism history)")
     check(re.search(r"Layout\.preferredWidth:", s2qml) is not None,
           "S2-02 preferred length reported via Layout.preferredWidth")
     check(re.search(r"Layout\.preferredHeight:", s2qml) is not None,
@@ -2386,8 +2405,14 @@ if _s36_all_present:
     check("Layout.fillWidth: false" in s36_main
           and "Layout.fillHeight: false" in s36_main,
           "S3.6-08 fillWidth/fillHeight stay explicitly false")
-    check("NoBackground" in s36_main,
-          "S3.6-08 the system panel background stays disabled")
+    # DATED AMENDMENT (2026-12-25, S4.2 compositor blur edition): the
+    # background is TRANSLUCENT, not disabled — see the S2-02
+    # amendment note (NoBackground unconditionally disabled KWin
+    # blur-behind).
+    check("Plasmoid.backgroundHints: PlasmaCore.Types.TranslucentBackground"
+          in s36_main,
+          "S3.6-08 the system panel background stays translucent (the "
+          "S4.2 compositor blur amendment)")
     check("Math.max(8, Math.min(iconSize, available))" in s36_main,
           "S3.6-08 the adaptive tileEdge clamp (8..iconSize) is intact")
     # S4.1 amendment (2026-12-18): the S3.2 empty-hint binding moves into
@@ -2925,9 +2950,45 @@ if s41_report_path.is_file():
 # GradientStops scaled by glassOpacity, opacity bodyDepth); three
 # curved translucent gradient reflections (upperReflection /
 # sideReflection / lowerReflection); ONE continuous perimeter rim
-# (rimWidth x rimOpacity); a restrained lower-edge glint. The
-# S4.2-03/05 pins below describe THIS stack; the host-integration
-# pins (S4.2-06/07) are edition-independent.
+# (rimWidth x rimOpacity); a restrained lower-edge glint.
+#
+# COMPONENT INTEGRATION EDITION 3 (2026-12-25, the compositor blur
+# edition — the user's second report): edition 2 without real blur
+# read as a nearly opaque plate (a Wayland panel cannot see the
+# wallpaper under it, so the blur must be the COMPOSITOR's job), and
+# the light glint was reported as frozen at the empty-dock size.
+# DATED AMENDMENTS, both against the original stage contract:
+#   * the blur story is REVERSED: the host enables KWin blur-behind
+#     by retiring NoBackground (Plasmoid.backgroundHints is now
+#     TranslucentBackground — with any non-NoBackground hint,
+#     PanelView::updateMask() calls KWindowEffects::enableBlurBehind(
+#     this, m_theme.blurBehindEnabled(), mask) with the shell frame's
+#     mask; the theme gate defaults to TRUE — verified against
+#     plasma-workspace master shell/panelview.cpp and libplasma
+#     theme.h) and the instance declares compositorBlur: true (the
+#     0.52 blur translucency; 0.90 the honest no-blur fallback). The
+#     stock translucent panel background under the glass is the
+#     accepted, documented price of the QML-only path.
+#   * the primitive set grows again, exactly as the SUPPLIED edition
+#     needs it: TWO Canvas paint handlers (the ring shadows and the
+#     glass face), ONE ShaderEffectSource + ONE MultiEffect + ONE
+#     layer-enabled mask Item — but ONLY inside the optional
+#     in-window `backdrop` blur block (a host alternative the dock
+#     itself never uses: a Wayland panel has no visible background to
+#     grab). The bans stay for everything else (no raw ShaderEffect,
+#     no timers, no input handlers, no network, no images) and the
+#     sanctioned elements are COUNT-pinned below — nothing weakened.
+#   * the glint defect is answered structurally: every face layer is
+#     painted from the live width/height through paintKey (which
+#     includes width/height), and the preview generator now carries a
+#     scaling SELF-CHECK that fails the run when the lower-edge light
+#     does not track the dock width (S4.2-17).
+# The edition-3 stack: three ring-shadow layers (spread/alpha table,
+# t^2 falloff) around the capsule; the dark glass tint; the soft top
+# light; ONE broad diagonal sheen; ONE hairline rim gradient
+# (brightest top-left / bottom-right); a thin inner highlight. The
+# host-integration pins (S4.2-06/07) keep their edition-independent
+# form; the S4.2-03/04/05 pins below describe THIS stack.
 
 S42_GLASS_QML = PANEL_UI_DIR / "GlassSurface.qml"
 S42_DIR = ROOT / "tests" / "s4.2"
@@ -2938,6 +2999,7 @@ S42_REQUIRED = [
     "S4.2_REPORT.md",
     "S4.2_VISUAL_REFINEMENT_REPORT.md",
     "GLASS_COMPONENT_INTEGRATION_REPORT.md",
+    "S4.2_COMPOSITOR_BLUR_REPORT.md",
 ]
 
 # S4.2-01: the stage kit (visual acceptance + tuning procedure + the
@@ -2957,19 +3019,23 @@ if S42_GLASS_QML.is_file():
     s42_main = _strip_qmljs(s42_main_raw)
 
     # S4.2-02: the component form — a pure visual leaf.
-    # (Component edition 2026-12-24: the supplied component carries the
-    # SPDX-License-Identifier line; its root id is "root", so the
-    # leaf-pin bans HOST identifiers instead of the component's own
-    # root references — a strictly stronger coupling test.)
+    # (Component edition 3, 2026-12-25: the supplied compositor-blur
+    # component carries the SPDX line, its root id is "root" (the
+    # leaf-pin bans HOST identifiers), and its import set grew to
+    # exactly QtQuick + QtQuick.Effects — the DATED AMENDMENT the
+    # edition needs for the Canvas paint handlers and the optional
+    # backdrop path; nothing else is imported.)
     check("SPDX-License-Identifier" in s42_raw
           and "GPL-3.0-or-later" in s42_raw,
           "S4.2-02 GlassSurface.qml carries the SPDX header")
     check(re.search(r"^Item \{", s42_raw, re.M) is not None,
           "S4.2-02 GlassSurface root is a plain Item")
-    check(len(re.findall(r"^import ", s42_raw, re.M)) == 1
-          and "import QtQuick" in s42_raw,
-          "S4.2-02 GlassSurface imports exactly QtQuick (plan: no new "
-          "imports beyond QtQuick)")
+    check(len(re.findall(r"^import ", s42_raw, re.M)) == 2
+          and "import QtQuick" in s42_raw
+          and "import QtQuick.Effects" in s42_raw,
+          "S4.2-02 GlassSurface imports exactly QtQuick + "
+          "QtQuick.Effects (the edition-3 amendment: Canvas + the "
+          "optional backdrop path)")
     check(s42_raw.count("{") == s42_raw.count("}"),
           "S4.2-02 GlassSurface.qml braces balanced",
           f"{s42_raw.count('{')} vs {s42_raw.count('}')}")
@@ -2981,79 +3047,101 @@ if S42_GLASS_QML.is_file():
               f"S4.2-02 GlassSurface is a self-contained leaf "
               f"(no host reference '{tok42}')")
 
-    # S4.2-03: the INTEGRATED component stack (edition 2, 2026-12-24,
-    # the supplied glossy/viscous component — the authoritative visual
-    # implementation; the first edition's framed look, the second
-    # edition's wash ramp and component edition 1's flat grey plate are
-    # all superseded) — exactly NINE flat Rectangles of one coherent
-    # material, in paint order: the three border-only shadow bands
-    # (outermost first), the multi-stop gradient glass body, the three
-    # curved gradient reflections, the single continuous rim, and the
-    # lower-edge glint.
-    check(s42_raw.count("Rectangle {") == 9,
-          "S4.2-03 the stack is exactly 9 Rectangles "
-          "(3 shadow bands + glass body + 3 reflections + rim + glint)",
-          str(s42_raw.count("Rectangle {")))
-    check(s42_raw.count('color: "transparent"') == 4,
-          "S4.2-03 border-only layers keep transparent fills "
-          "(the 3 shadow bands + the rim)")
-    check(len(re.findall(r"border\.color: Qt\.rgba\(0(?:\.0)?, 0(?:\.0)?, "
-                         r"0(?:\.0)?,\s*root\.shadowAlpha[1-3] \* "
-                         r"root\.shadowOpacity\)", s42_raw)) == 3,
-          "S4.2-03 the three shadow bands are black border-only rects "
-          "(each gated by the shadowOpacity master)")
-    check(s42_raw.count("border.width: root.shadowSpread") == 3
-          and s42_raw.count("width: root.width + 2 * root.shadowSpread") == 3
-          and s42_raw.count("height: root.height + 2 * root.shadowSpread") == 3
-          and s42_raw.count("radius: root.effectiveRadius + "
-                            "root.shadowSpread") == 3,
-          "S4.2-03 every band grows around the capsule (size, radius, "
-          "border width tied to its shadowSpread)")
-    # the material: the body is a multi-stop VERTICAL gradient whose
-    # stop alphas carry the glassOpacity master (edition 2's dated
-    # amendment: Rectangle gradients are sanctioned primitives).
-    check(s42_raw.count("gradient: Gradient {") == 5,
-          "S4.2-03 exactly 5 gradients (body + 3 reflections + glint)",
-          str(s42_raw.count("gradient: Gradient {")))
-    check(s42_raw.count("GradientStop {") == 20,
-          "S4.2-03 the gradient stop count is exactly 20 "
-          "(6 body + 4 + 4 + 3 reflections + 3 glint)",
-          str(s42_raw.count("GradientStop {")))
-    check(s42_raw.count("orientation: Gradient.Vertical") == 4
-          and s42_raw.count("orientation: Gradient.Horizontal") == 1,
-          "S4.2-03 the body/reflection gradients are vertical; only the "
-          "glint fades horizontally")
-    check("opacity: root.bodyDepth" in s42_raw
-          and s42_raw.count("root.glassOpacity") >= 6,
-          "S4.2-03 the glass body composes glassOpacity into its stop "
-          "alphas (body gated by bodyDepth)")
-    for refl42 in ("upperReflection", "sideReflection", "lowerReflection"):
-        check(f"opacity: root.{refl42}" in s42_raw,
-              f"S4.2-03 the '{refl42}' reflection is gated by its own "
-              f"tuning property")
-    check(s42_raw.count("rotation:") == 2,
-          "S4.2-03 exactly two reflections are rotated (curved, fluid "
-          "reflections — not straight stripes)",
-          str(s42_raw.count("rotation:")))
-    # THE INTEGRATION CONTRACT: exactly ONE light border in the whole
-    # component — the single continuous perimeter rim. No nested
-    # outline, no separate rim rect behind/inset, no floating top
-    # stripe; the only specular accent is the partial-width LOWER-edge
-    # glint.
-    check(s42_raw.count("border.color: Qt.rgba(0.82, 0.88, 0.98, "
-                        "root.rimOpacity)") == 1
-          and s42_raw.count("border.width: root.rimWidth") == 1,
-          "S4.2-03 exactly ONE light border: the continuous perimeter "
-          "rim (the single unified boundary — no nested outline)")
-    check("y: root.height - root.rimWidth - 1" in s42_raw
-          and "width: root.width * 0.42" in s42_raw
-          and "Math.max(1, root.rimWidth)" in s42_raw,
-          "S4.2-03 the only glint sits at the LOWER edge, partial width "
-          "(never a full-width top stripe)")
-    check("anchors.horizontalCenter" not in s42_raw
-          and "anchors.topMargin" not in s42_raw,
-          "S4.2-03 no separate rim rect and no wash steps (no floating "
-          "top stripe, no internal layer lines)")
+    # S4.2-03: the INTEGRATED component stack (edition 3, 2026-12-25,
+    # the supplied compositor-blur component — the authoritative
+    # visual implementation; edition 1's flat plate, edition 2's
+    # glossy gradient stack and the earlier in-house editions are all
+    # superseded) — TWO Canvas paint handlers plus the OPTIONAL
+    # in-window backdrop block, in paint order: the ring-shadow Canvas
+    # (three spread/alpha layers grown around the capsule), the
+    # backdrop Item (visible only when a backdrop is set — never in
+    # the dock), and the glass-face Canvas (tint, top light, one
+    # diagonal sheen, the hairline rim gradient, the inner highlight).
+    check(s42_raw.count("Canvas {") == 2
+          and s42_raw.count("id: shade") == 1
+          and s42_raw.count("id: face") == 1,
+          "S4.2-03 the stack is exactly 2 Canvas handlers (shade + face)")
+    check(re.search(r"// Shadow: smooth rings strictly outside the glass",
+                    s42_raw) is not None
+          and re.search(r"// Tint, light and rim", s42_raw) is not None,
+          "S4.2-03 the two Canvas handlers are the shadow rings and the "
+          "tint/light/rim face (paint order)")
+    # the blur paths: compositorBlur (the dock's path) and backdrop
+    # (the host alternative the dock never sets)
+    check("property bool compositorBlur: false" in s42_raw,
+          "S4.2-03 the component declares the compositorBlur host flag "
+          "(the compositor blur path)")
+    check("property real blurAmount: 1.0" in s42_raw,
+          "S4.2-03 the backdrop path carries its blurAmount tuning "
+          "property")
+    check("glassOpacity: backdrop || compositorBlur ? 0.52 : 0.90"
+          in s42_raw,
+          "S4.2-03 the glass translucency is the blur-mode ternary "
+          "(0.52 with a blur path, 0.90 the honest fallback)")
+    # the ring-shadow layer table: exactly three [spread, alpha, drop]
+    check(len(re.findall(r"\[\s*root\.shadowSpread\d\s*,\s*"
+                          r"root\.shadowAlpha\d\s*,\s*\d+\s*\]", s42_raw))
+          == 3,
+          "S4.2-03 exactly 3 shadow ring layers (spread/alpha/drop table)")
+    check("const t = 1 - (i + 0.5) / spread" in s42_raw
+          and "alpha * t * t * root.shadowOpacity" in s42_raw
+          and "-o + drop * i / spread" in s42_raw,
+          "S4.2-03 the ring falloff contract: t^2 alpha, grown rings, "
+          "the drop offset (one soft halo)")
+    check("ctx.lineWidth = 1.15" in s42_raw,
+          "S4.2-03 the ring stroke stays the 1.15 px hairline")
+    # the face: tint + top light + sheen + rim + inner highlight
+    check("ctx.fillStyle = Qt.rgba(c.r, c.g, c.b, root.glassOpacity)"
+          in s42_raw,
+          "S4.2-03 the face tints with glassTint x glassOpacity")
+    for grad42, stops42 in (("top", 3), ("sheen", 2), ("rim", 5),
+                            ("inner", 3)):
+        check(len(re.findall(rf"{grad42}\.addColorStop\(", s42_raw))
+              == stops42,
+              f"S4.2-03 the '{grad42}' gradient carries exactly "
+              f"{stops42} stops")
+    check("const top = ctx.createLinearGradient(0, 0, 0, h)" in s42_raw
+          and "const inner = ctx.createLinearGradient(0, 0, 0, h)"
+          in s42_raw,
+          "S4.2-03 the top light and the inner highlight are vertical "
+          "gradients")
+    check("const sheen = ctx.createLinearGradient(0, 0, w * 0.45, "
+          "h * 1.6)" in s42_raw,
+          "S4.2-03 the sheen is ONE broad diagonal gradient")
+    check("const rim = ctx.createLinearGradient(0, 0, w, h)" in s42_raw
+          and "ctx.lineWidth = root.rimWidth" in s42_raw
+          and "root.path(ctx, o, o, w - 2 * o, h - 2 * o, r - o)"
+          in s42_raw,
+          "S4.2-03 the hairline rim is ONE continuous perimeter stroke "
+          "with the diagonal gradient (no nested outline)")
+    check("root.path(ctx, 1.5, 1.5, w - 3, h - 3, r - 1.5)" in s42_raw
+          and re.search(r"ctx\.lineWidth = 1\s*$", s42_raw, re.M)
+          is not None,
+          "S4.2-03 the thin inner highlight strokes inside the rim "
+          "(the edge thickness)")
+    # THE GLINT ANSWER (the edition-2 user report): every face layer
+    # repaints from the LIVE geometry through paintKey.
+    check("readonly property string paintKey: [width, height, glassTint,"
+          in s42_raw
+          and "onPaintKeyChanged: { shade.requestPaint(); "
+              "face.requestPaint() }" in s42_raw,
+          "S4.2-03 paintKey includes width AND height and drives BOTH "
+          "Canvas repaints (the light follows every dock resize — the "
+          "edition-2 frozen-glint defect answered)")
+    # the optional backdrop block: only reachable when a host sets it
+    check("visible: root.backdrop !== null" in s42_raw
+          and "sourceItem: root.backdrop" in s42_raw
+          and "live: false" in s42_raw,
+          "S4.2-03 the backdrop grab is fully gated by a host-provided "
+          "backdrop (never live, never automatic)")
+    check("function refresh() {" in s42_raw
+          and "grab.scheduleUpdate()" in s42_raw
+          and s42_raw.count("Qt.callLater(refresh)") == 6,
+          "S4.2-03 the backdrop refresh is event-driven (callLater on "
+          "geometry/backdrop changes — no timers, no polling)")
+    check("Math.min(radius, Math.min(width, height) / 2)" in s42_raw,
+          "S4.2-03 the accepted S2 radius clamp is preserved "
+          "(effectiveRadius caps at half the shorter edge)")
     for gone42 in ("outlineOpacity", "glowInset", "glowOpacity",
                    "highlightInset", "highlightY", "highlightHeight",
                    "highlightOpacity", "shadowAlphaNear", "shadowGrowNear",
@@ -3063,49 +3151,58 @@ if S42_GLASS_QML.is_file():
         check(gone42 not in s42_raw,
               f"S4.2-03 the prior-edition API '{gone42}' is fully "
               f"removed (no renamed residue)")
-    check("Math.min(radius, Math.min(width, height) / 2)" in s42_raw,
-          "S4.2-03 the accepted S2 radius clamp is preserved "
-          "(effectiveRadius caps at half the shorter edge)")
-    _i42 = [s42_raw.find(m) for m in (
-        "root.shadowAlpha3 * root.shadowOpacity",
-        "id: glassBody",
-        "opacity: root.upperReflection",
-        "opacity: root.sideReflection",
-        "opacity: root.lowerReflection",
-        "border.color: Qt.rgba(0.82, 0.88, 0.98, root.rimOpacity)",
-        "y: root.height - root.rimWidth - 1")]
-    check(all(i != -1 for i in _i42)
-          and _i42 == sorted(_i42),
-          "S4.2-03 paint order: shadow bands -> glass body -> the three "
-          "reflections -> rim -> glint (bottom to top)")
 
     # S4.2-04: the technique bans over the surface (the S4-wide static
     # ban list — plus the plan's "no Image / no texture asset" route).
-    for banned42 in ("ShaderEffect", "MultiEffect", "FastBlur",
-                     "GaussianBlur", "DropShadow", "OpacityMask",
-                     "QtGraphicalEffects", "Qt5Compat", "Timer",
-                     "Canvas", "MouseArea", "TapHandler", "HoverHandler",
+    # DATED AMENDMENT (edition 3, 2026-12-25): the supplied
+    # compositor-blur component is Canvas-painted and carries ONE
+    # optional in-window backdrop blur path (ShaderEffectSource +
+    # MultiEffect + one layer-enabled mask Item, reachable ONLY when a
+    # host sets `backdrop` — the dock never does). Those primitives
+    # are sanctioned and COUNT-pinned here and in S4.2-03; everything
+    # else stays banned, including the RAW ShaderEffect element.
+    for banned42 in ("FastBlur", "GaussianBlur", "DropShadow",
+                     "OpacityMask", "QtGraphicalEffects", "Qt5Compat",
+                     "Timer", "MouseArea", "TapHandler", "HoverHandler",
                      "WheelHandler", "AnimatedImage", "XMLHttpRequest",
                      "Behavior", "Connections"):
         check(banned42 not in s42,
               f"S4.2-04 no '{banned42}' in GlassSurface.qml")
-    check(re.search(r"\blayer\b", s42) is None,
-          "S4.2-04 no 'layer' usage in GlassSurface.qml "
-          "(the S4-wide layer ban)")
+    check(re.search(r"\bShaderEffect\b", s42) is None,
+          "S4.2-04 no RAW ShaderEffect element (only the backdrop "
+          "block's ShaderEffectSource — the edition-3 amendment)")
+    check(s42.count("ShaderEffectSource") == 1
+          and s42.count("MultiEffect") == 1,
+          "S4.2-04 the sanctioned backdrop primitives are count-pinned "
+          "(one ShaderEffectSource, one MultiEffect — the optional "
+          "in-window blur path only)")
+    check(len(re.findall(r"\blayer\b", s42)) == 1
+          and "layer.enabled: true" in s42,
+          "S4.2-04 exactly one layer usage: the backdrop mask Item "
+          "(the edition-3 amendment; no scene-graph layering elsewhere)")
     check(re.search(r"\bImage\b", s42) is None,
           "S4.2-04 no Image element in GlassSurface.qml (no texture "
           "asset: the texture layer is deliberately omitted, "
           "S4.2_REPORT.md documents the reason)")
-    check("http" not in s42 and "source:" not in s42,
-          "S4.2-04 no network/source tokens in GlassSurface.qml")
+    check("http" not in s42,
+          "S4.2-04 no network tokens in GlassSurface.qml")
 
     # S4.2-05: the tuning constants — ONE place (the component's public
-    # API, preserved with its defaults), nothing scattered.
+    # API, the supplied edition-3 defaults ARE the stage set), nothing
+    # scattered. DATED AMENDMENT (edition 3, 2026-12-25): glassOpacity
+    # left the literal set (it is the blur-mode ternary, pinned in
+    # S4.2-03); blurAmount (the backdrop path) and frost (the kept-for-
+    # compatibility no-op) join it; the ring alphas/spreads and the rim
+    # are EXACT-pinned — stronger than the edition-2 ranges, because
+    # the supplied canvas material retuned them for t^2 ring strokes
+    # (0.20/0.14/0.05 over 4/14/28 px — outside the old border-rect
+    # windows on purpose).
     S42_PROPS = {
-        "glassTint": "color", "glassOpacity": "real",
-        "radius": "real", "rimWidth": "real", "rimOpacity": "real",
+        "glassTint": "color", "radius": "real",
+        "rimWidth": "real", "rimOpacity": "real",
         "bodyDepth": "real", "upperReflection": "real",
         "lowerReflection": "real", "sideReflection": "real",
+        "frost": "real", "blurAmount": "real",
         "shadowOpacity": "real", "shadowAlpha1": "real",
         "shadowAlpha2": "real", "shadowAlpha3": "real",
         "shadowSpread1": "int", "shadowSpread2": "int",
@@ -3121,41 +3218,43 @@ if S42_GLASS_QML.is_file():
         if m42 is not None:
             s42_vals[name42] = m42.group(1).strip('"')
 
-    def _r42(name42, lo42, hi42):
-        v42 = float(s42_vals.get(name42, "nan"))
-        check(lo42 <= v42 <= hi42,
-              f"S4.2-05 {name42} = {v42} inside the sanctioned "
-              f"range [{lo42}, {hi42}]")
+    def _e42(name42):
+        return float(s42_vals.get(name42, "nan"))
 
     if s42_vals:
-        # edition 2 (the glossy/viscous material): a DARKER body at a
-        # HIGHER opacity than edition 1's flat plate (0.94 vs 0.84) —
-        # the gradients, not the fill alpha, carry the depth now
-        _r42("glassOpacity", 0.60, 0.98)
-        _r42("radius", 8, 48)       # sanity window; effectiveRadius clamps
-        _r42("rimOpacity", 0.10, 0.40)
-        _r42("shadowOpacity", 0.0, 1.0)
-        _r42("bodyDepth", 0.0, 1.0)
-        # the README's sensible windows for the reflection mix
-        _r42("upperReflection", 0.0, 1.2)
-        _r42("lowerReflection", 0.0, 1.0)
-        _r42("sideReflection", 0.0, 0.9)
-        for a42 in ("shadowAlpha1", "shadowAlpha2", "shadowAlpha3"):
-            # low-alpha bands: the cumulative falloff must never read
-            # as contour lines (the first edition's defect)
-            _r42(a42, 0.005, 0.10)
-        s42a = [float(s42_vals.get(a, 0)) for a in
+        # the supplied edition-3 defaults, EXACT
+        check(_e42("radius") == 24.0,
+              "S4.2-05 radius = 24 (the supplied default; the S2 "
+              "clamp still caps it)")
+        check(_e42("rimWidth") == 1.0,
+              "S4.2-05 rimWidth = 1 px (the hairline stays)")
+        check(_e42("rimOpacity") == 0.50,
+              "S4.2-05 rimOpacity = 0.50 (the supplied default)")
+        check(_e42("frost") == 0.0,
+              "S4.2-05 frost = 0 (kept for compatibility, unused)")
+        check(_e42("blurAmount") == 1.0,
+              "S4.2-05 blurAmount = 1.0 (the backdrop path's default)")
+        # the ring-shadow falloff order: innermost strongest, spreads
+        # growing strictly outward (one merged halo, no contour lines)
+        s42a = [_e42(a) for a in
                 ("shadowAlpha1", "shadowAlpha2", "shadowAlpha3")]
-        check(s42a[0] > s42a[1] > s42a[2],
-              "S4.2-05 the halo alpha falls strictly outward "
-              "(innermost band strongest — one merged halo)")
-        s42s = [int(float(s42_vals.get(s, 0))) for s in
+        check(s42a == [0.20, 0.14, 0.05],
+              "S4.2-05 the ring alphas are exactly 0.20/0.14/0.05 "
+              "(the supplied t^2 falloff set, strictly decreasing)")
+        s42s = [int(_e42(s)) for s in
                 ("shadowSpread1", "shadowSpread2", "shadowSpread3")]
-        check(s42s[0] >= 1 and s42s[1] > s42s[0] and s42s[2] > s42s[1],
-              "S4.2-05 the halo bands grow strictly outward "
-              "(falloff order)")
-        check(int(float(s42_vals.get("rimWidth", 0))) == 1,
-              "S4.2-05 the rim stays the 1 px hairline (thin)")
+        check(s42s == [4, 14, 28],
+              "S4.2-05 the ring spreads are exactly 4/14/28 px "
+              "(strictly increasing outward)")
+        check(_e42("shadowOpacity") == 1.0,
+              "S4.2-05 shadowOpacity = 1.0 (the master default)")
+        # sanity windows for the light masters
+        check(0.0 <= _e42("bodyDepth") <= 1.0,
+              "S4.2-05 bodyDepth inside [0, 1]")
+        for refl42 in ("upperReflection", "sideReflection",
+                       "lowerReflection"):
+            check(0.0 <= _e42(refl42) <= 1.2,
+                  f"S4.2-05 {refl42} inside [0, 1.2]")
         check(s42_vals.get("glassTint", "").startswith("#"),
               "S4.2-05 the glass tint is a fixed hex constant "
               "(wallpaper/theme-independent identity)")
@@ -3182,6 +3281,13 @@ if S42_GLASS_QML.is_file():
           and "anchors.fill: parent" in _glass_block42,
           "S4.2-06 the instance keeps the dockBackground id and fills "
           "the containment (the S2 geometry contract)")
+    check("compositorBlur: true" in _glass_block42,
+          "S4.2-06 the instance declares the compositor path "
+          "(compositorBlur: true — the 0.52 blur translucency)")
+    check("backdrop" not in _glass_block42,
+          "S4.2-06 the instance never sets an in-window backdrop (a "
+          "Wayland panel cannot see the wallpaper — the compositor "
+          "path is the only real one)")
     check(not re.search(r"^\s*(width|height|x|y):", _glass_block42, re.M),
           "S4.2-06 the instance sets no own geometry (follows the parent)")
     check("glassOpacity" not in _glass_block42
@@ -3192,7 +3298,8 @@ if S42_GLASS_QML.is_file():
           and "sideReflection" not in _glass_block42
           and "lowerReflection" not in _glass_block42,
           "S4.2-06 the instance overrides no tuning property "
-          "(the component defaults ARE the stage set)")
+          "(the component defaults ARE the stage set; compositorBlur "
+          "is the blur-mode declaration, not a tuning knob)")
     check(s42_main_raw.find("GlassSurface {") != -1
           and s42_main_raw.find("GlassSurface {")
           < s42_main_raw.find("id: dockRow")
@@ -3203,7 +3310,10 @@ if S42_GLASS_QML.is_file():
     # S4.2-07: the surface requests NOTHING of the layout system.
     check(re.search(r"Layout\.", s42) is None,
           "S4.2-07 GlassSurface uses no Layout attached properties")
-    _head42 = s42_raw[s42_raw.find("Item {"):s42_raw.find("Rectangle {")]
+    # edition-3 amendment: the head region ends at the first Canvas
+    # handler now (the edition-2 Rectangle stack is gone); the root
+    # itself still declares only implicit fallback sizes.
+    _head42 = s42_raw[s42_raw.find("Item {"):s42_raw.find("Canvas {")]
     check(not re.search(r"^\s*(width|height|x|y):", _head42, re.M),
           "S4.2-07 the component root declares no hard width/height/x/y "
           "(implicit fallback sizes only; sized by its anchors at the "
@@ -3315,6 +3425,68 @@ if s42_int_report_path.is_file():
                     r"BLOCKED|FAILED)", int42) is not None,
           "S4.2-14 GLASS_COMPONENT_INTEGRATION_REPORT.md states one of "
           "the four verdicts")
+
+# S4.2-15: the compositor blur HOST integration (edition 3, 2026-12-25)
+# — the QML-only mechanism that enables KWin blur-behind: the hint
+# flip (NoBackground unconditionally DISABLED blur in
+# PanelView::updateMask) plus the instance declaration.
+if PANEL_MAIN_QML.is_file():
+    s42_blur_main = read(PANEL_MAIN_QML)
+    s42_blur_main_stripped = _strip_qmljs(s42_blur_main)
+    check("Plasmoid.backgroundHints: PlasmaCore.Types."
+          "TranslucentBackground" in s42_blur_main,
+          "S4.2-15 main.qml sets TranslucentBackground (KWin "
+          "blur-behind enabled — the compositor blur edition)")
+    check("NoBackground" not in s42_blur_main_stripped,
+          "S4.2-15 the NoBackground contract is fully retired from "
+          "main.qml (it unconditionally disabled blur-behind)")
+    check("KWindowEffects::enableBlurBehind" in s42_blur_main,
+          "S4.2-15 the verified PanelView mechanism is documented at "
+          "the hint site (KWindowEffects::enableBlurBehind)")
+    check("compositorBlur: true" in s42_blur_main_stripped,
+          "S4.2-15 the GlassSurface instance declares the compositor "
+          "path (compositorBlur: true)")
+
+# S4.2-16: the COMPOSITOR BLUR report contract (edition 3, 2026-12-25)
+# — the mechanism evidence (PanelView updateMask, the Panel.qml hint
+# mapping, the theme gate), the trade-off record (the stock background
+# under the glass), the glint defect analysis and the honest
+# verification split.
+s42_blur_report_path = ROOT / "S4.2_COMPOSITOR_BLUR_REPORT.md"
+if s42_blur_report_path.is_file():
+    blur42 = read(s42_blur_report_path)
+    for marker42 in ("compositorBlur", "TranslucentBackground",
+                     "blur-behind", "PanelView", "updateMask",
+                     "blurBehindEnabled", "paintKey", "glint",
+                     "GlassSurface", "backdrop", "Files changed",
+                     "Performance", "Static", "Automated",
+                     "NOT TESTED", "USER CONFIRMATION", "Rollback",
+                     "limitations", "S4.2", "V7", "V8"):
+        check(marker42 in blur42,
+              f"S4.2-16 S4.2_COMPOSITOR_BLUR_REPORT.md contains "
+              f"'{marker42}'")
+    check(re.search(r"COMPOSITOR BLUR (PASSED|PASSED WITH MINOR ISSUES|"
+                    r"BLOCKED|FAILED)", blur42) is not None,
+          "S4.2-16 S4.2_COMPOSITOR_BLUR_REPORT.md states one of the "
+          "four verdicts")
+
+# S4.2-17: the preview generator contract (edition 3) — the Canvas
+# stack parser, the compositor-blur SIMULATION (with the documented
+# approximations), the no-blur fallback preview, and the SCALING
+# SELF-CHECK that answers the edition-2 glint report.
+s42_gen_path = S42_DIR / "surface-preview.py"
+if s42_gen_path.is_file():
+    gen42 = read(s42_gen_path)
+    for marker42 in ("[AERODOCK-S4.2]", "parse_canvas", "glassOpacityBlur",
+                     "compositor", "scaling_self_check", "extent ratio",
+                     "refusing to write previews", "noblur",
+                     "shadowSpread", "addColorStop"):
+        check(marker42 in gen42,
+              f"S4.2-17 surface-preview.py contains '{marker42}'")
+    check("make_wallpaper" in gen42 and "GaussianBlur" in gen42,
+          "S4.2-17 the generator simulates the compositor blur on the "
+          "wallpaper region behind the capsule (documented "
+          "approximation)")
 
 # ---------------------------------------------------------------- summary
 print()

@@ -6,38 +6,55 @@ TARGET MACHINE (Manjaro / Plasma 6 / Wayland); the authoring
 environment has no Plasma session, so **every row below starts NOT
 TESTED** and is closed only by running it here.
 
-**Component integration edition 2 (2026-12-24, the glossy / viscous
-material).** The shipped visual design is the SUPPLIED standalone
+**Component integration edition 3 (2026-12-25, the compositor blur
+edition).** The shipped visual design is the SUPPLIED standalone
 `GlassSurface.qml` — the authoritative implementation, integrated
-as-is (verbatim; see `GLASS_COMPONENT_INTEGRATION_REPORT.md`).
-Component edition 1 rendered as a flat grey plate (one uniform fill
-with no material depth — the reported defect); the earlier
-in-house editions (the first edition's framed look, the second
-edition's wash ramp) are superseded with it. The integrated
-component is ONE coherent glass material with layered depth:
+as-is (verbatim; see `GLASS_COMPONENT_INTEGRATION_REPORT.md` and
+`S4.2_COMPOSITOR_BLUR_REPORT.md`). This edition changes the stage's
+BLUR STORY, reversing the edition-2 fallback:
 
-- `contents/ui/GlassSurface.qml` (the supplied component) — a dark
-  multi-stop vertical glass body (six gradient stops around the
-  0.94-opacity core — the volume), three broad CURVED translucent
-  gradient reflections (upper-left, wide central, lower bounce — the
-  fluidity and the gloss), ONE continuous light perimeter rim
-  (`0.82/0.88/0.98` @ 0.34, plus a restrained partial-width glint at
-  the LOWER edge — never a full-width top stripe), over three broad
-  low-alpha border-only shadow bands (2/6/12 px at
-  0.075/0.045/0.022 black, gated by one `shadowOpacity` master — one
-  soft halo, not multiple frames). Rectangle + Gradient only; every
-  tuning value is still ONE named property (§ Tuning).
-- `contents/ui/main.qml` — unchanged geometry: the same
-  `GlassSurface { id: dockBackground; anchors.fill: parent }`
-  instance, painted before the content; the radius clamp at half the
-  shorter edge and the whole S4.1 geometry chain are untouched.
+- **Real compositor blur, via KWin.** A Wayland panel cannot see the
+  wallpaper under it, so the blur must be the compositor's job. The
+  host gives up the old `NoBackground` contract:
+  `Plasmoid.backgroundHints` is now `TranslucentBackground`, which
+  makes PanelView call `KWindowEffects::enableBlurBehind(this,
+  m_theme.blurBehindEnabled(), mask)` with the shell frame's mask
+  (verified: plasma-workspace `shell/panelview.cpp` `updateMask()` —
+  with `NoBackground` it unconditionally DISABLED blur; libplasma
+  `Plasma::Theme::blurBehindEnabled()` defaults to true). The stock
+  translucent panel background is therefore drawn UNDER the glass and
+  KWin blurs everything behind it.
+- **The component declares the compositor path:**
+  `compositorBlur: true` on the `dockBackground` instance — the glass
+  runs at the 0.52 translucency meant for compositor-blurred content
+  showing through (0.90 without any blur path: the honest,
+  nearly-opaque fallback). The component also offers an in-window
+  `backdrop` blur path (ShaderEffectSource + MultiEffect) for hosts
+  that own their background — NOT usable by a Wayland panel and
+  deliberately never set by the dock.
+- **The material is Canvas-painted** (editions 1-2 were
+  Rectangle/Gradient stacks): three soft ring shadows grown around
+  the capsule (shadowSpread 4/14/28 px at alpha 0.20/0.14/0.05,
+  t² falloff, one `shadowOpacity` master), the dark glass tint, a
+  soft top light, ONE broad diagonal sheen, ONE hairline rim
+  (1 px, gradient brightest at the top-left and bottom-right) and a
+  thin inner highlight. Every layer is drawn from the LIVE
+  width/height through `paintKey` (a size/property signature that
+  triggers the repaint) — the light features track every dock resize
+  (the edition-2 user report "the glint is built from the empty
+  dock and never changes with the dock size" is answered
+  structurally; the preview generator self-checks it, see below).
+- **What is now theme-dependent:** the system panel background under
+  the glass follows the Plasma theme (its tint adds to the stack)
+  and the stock panel opacity mode governs when the translucent
+  variant (and with it the blur) is drawn — Opaque mode covers the
+  blur with the solid svg. Both are accepted trade-offs of the
+  QML-only blur path and are judged on row V7.
 
-What the stage still deliberately does NOT do: no compositor blur
-(verified unavailable — `NoBackground` makes PanelView disable
-blur-behind for this window; the gradient material is a lightweight
-approximation, NOT real blur/refraction), no texture layer (omitted
-with reasons — see S4.2_VISUAL_REFINEMENT_REPORT.md), no
-settings/config keys, no icon/indicator/menu changes.
+What the stage still deliberately does NOT do: no in-window
+`backdrop` blur in the dock (a Wayland panel has no visible
+background to grab), no texture layer, no settings/config keys, no
+icon/indicator/menu changes.
 
 Statuses: `PASS` / `FAIL` / `NOT TESTED` — record the result of every
 row in `tests/s4.2/results/results.md` (git-ignored, same convention
@@ -67,34 +84,42 @@ journalctl --user --since -2min | grep -i aerodock   # expected: no output
 ```
 
 - **V0** install/upgrade + restart + journal clean. Expected: the dock
-  renders as ONE coherent dark translucent glass capsule; icons
-  unchanged; left / middle / right click all behave exactly as in
-  S4.1 (the surface has no input handlers — if ANY interaction
-  regressed, that is a FAIL, not a visual nit).
+  renders as ONE dark GLASS capsule with the wallpaper BLURRED
+  behind it (the compositor path; if the glass looks nearly opaque,
+  see V7's gate checklist BEFORE filing a defect); icons unchanged;
+  left / middle / right click all behave exactly as in S4.1 (the
+  surface has no input handlers — if ANY interaction regressed, that
+  is a FAIL, not a visual nit).
 
 ## Step 2 — the visual acceptance matrix (the plan's V-rows)
 
 - **V1 — the integrated material.** At each display scaling
   (100 % / 150 % / 200 % — System Settings → Display → Scale):
-  the capsule reads as ONE piece of dark glossy glass — a
-  multi-stop gradient body with visible depth (brighter glass edge,
-  darker core), soft curved reflections (upper-left, central, lower
-  bounce — NOT straight horizontal stripes), ONE thin continuous
-  perimeter rim hugging the silhouette, and a soft dark halo around
-  the capsule; NO other lines (no outline floating inside, no inner
-  contour line, no full-width horizontal stripe — the previous
-  triple-outline and flat-plate defects must both be gone). Corners
-  are cleanly rounded (no rectangular background sticking out, no
-  seams, no clipping artifacts, crisp rendering at every radius).
+  the capsule reads as ONE piece of dark frosted glass — the blurred
+  backdrop shows through the 0.52 tint, a soft light falls from the
+  top, ONE broad diagonal sheen crosses the left half, the hairline
+  rim (brightest at the top-left and bottom-right corners) hugs the
+  silhouette, and a thin inner highlight gives the edge its
+  thickness. NO other lines (no outline floating inside, no
+  full-width horizontal stripe, no stepped wash layers — the
+  edition-1/edition-2 defects must stay gone). Corners are cleanly
+  rounded (no rectangular background sticking out, no seams, no
+  clipping artifacts, crisp rendering at every radius).
 - **V2 — wallpaper independence.** Set three very different wallpapers
-  (very dark, mid-color, bright). The material stays the same (same
-  tint, same rim, same halo); the wallpaper shows through subtly and
-  its own brightness variations read as gentle depth. On a mid-tone
-  wallpaper the dock must still be clearly separable (rim + halo).
-- **V3 — theme independence.** Switch Breeze Dark → Breeze Light → one
-  third-party theme. The surface must look the same (fixed constants,
-  no theme colors consumed). Only icon/indicator accents may follow
-  the theme (that is S3.2 behavior, not the surface).
+  (very dark, mid-color, bright). The GLASS LAYER stays the same
+  (same tint, same rim, same halo); what changes is exactly the
+  blurred backdrop showing through — on a busy wallpaper the dock
+  must read as blurred (smear, no readable text), on a flat dark one
+  the capsule must still be clearly separable (rim + halo).
+- **V3 — theme dependence (CHANGED by this edition).** Switch Breeze
+  Dark → Breeze Light → one third-party theme. The component's own
+  constants stay fixed (no theme colors consumed by the glass), but
+  the SYSTEM panel background under the glass now follows the theme
+  (the price of the QML-only blur path) — judge: the dock stays a
+  dark glass capsule in every theme, with a possibly different
+  backdrop tint under it. If a theme's panel background is so opaque
+  that the blur disappears, record it (known trade-off; mitigation is
+  only the theme's own panel opacity, not our code).
 - **V4 — native shadow coexistence.** Look at the gap between the
   capsule and the screen edge (the native 8 px floating gap): our own
   soft rings paint there; the theme's native window shadow
@@ -104,16 +129,37 @@ journalctl --user --since -2min | grep -i aerodock   # expected: no output
   mitigation (accept / lower `shadowAlpha*` — see Tuning).
 - **V5 — the empty capsule + first item.** Unpin everything and close
   all windows: a small text-free glass capsule (the S4.1 D3 geometry)
-  with the SAME surface. Launch one application: the capsule grows to
-  the one-item dock with no flash and no visual pop.
+  with the SAME surface and the SAME blur behind it. Launch one
+  application: the capsule grows to the one-item dock with no flash
+  and no visual pop.
 - **V6 — user visual sign-off on the tuned set.** After any tuning
   rounds (§ Tuning below), confirm the final look is accepted: one
-  dark glossy glass capsule with material depth (the multi-stop
-  body gradient), fluid curved reflections, one subtle continuous
-  perimeter rim and one soft shadow halo — the primary acceptance
-  criterion of the integration (the dock uses the supplied component
-  as-is; NOT a flat grey plate). The defaults shipped are the
-  supplied component's (previews in `tests/s4.2/previews/`).
+  dark glass capsule, blurred backdrop showing through, the top
+  light, the diagonal sheen, the hairline rim and the inner highlight
+  — the primary acceptance criterion of the integration (the dock
+  uses the supplied component as-is; previews in
+  `tests/s4.2/previews/`, including the no-blur fallback comparison).
+- **V7 — the compositor blur gates (NEW, this edition).** With a
+  colorful/busy wallpaper set: (a) the area behind the dock is
+  BLURRED (no readable content through the glass, only color);
+  (b) the panel opacity mode (Plasma panel settings → the opacity
+  toggle if the theme provides one): Adaptive/Translucent shows the
+  blur, Opaque covers it with the solid svg — record which mode the
+  dock is in and that Opaque is the documented degradation;
+  (c) theme gate: a theme that ships `[BlurBehindEffect]
+  enabled=false` in its metadata disables the blur entirely (known
+  limitation — Breeze keeps it enabled). If (a) FAILS on Breeze with
+  an Adaptive/Translucent panel, that is a real defect of this
+  stage's hint change, not a tuning issue.
+- **V8 — the light follows the dock size (NEW, this edition).** The
+  edition-2 user report was "the light glint is built from the empty
+  dock and never changes with the dock size". Launch and close
+  applications so the capsule grows and shrinks: the sheen, the rim
+  gradient and the inner highlight must track every resize
+  IMMEDIATELY (the Canvas repaints through paintKey on every
+  width/height change — no stale light from the old size, no flash,
+  no lag). A stale or empty-dock-sized light feature is a FAIL of
+  this row.
 
 ## Step 3 — geometry & orientation regression (the surface follows the dock)
 
@@ -121,20 +167,21 @@ journalctl --user --since -2min | grep -i aerodock   # expected: no output
   drag, or the S2 kit): the surface follows the window; the radius
   stays the rounded S2 clamp; nothing rectangular appears.
 - **G2 — horizontal + vertical edges.** Move the panel to each of the
-  four edges. Horizontal: the surface spans the dock; the perimeter
+  four edges. Horizontal: the surface spans the dock; the hairline
   rim follows the whole silhouette. Vertical (left/right edge): the
   column renders inside the SAME glass capsule (the S4.1 W7 chain) —
-  the rim follows the rotated silhouette the same way. Shadow bands
+  the rim follows the rotated silhouette the same way. Shadow rings
   may clip harder on the screen-edge side (they only have the
-  window's floating ring to paint into) — documented graceful
-  degradation, not a failure.
+  window's floating ring to paint into — the edition-3 spreads are
+  4/14/28 px and the window ring is 8 px; documented graceful
+  degradation, not a failure).
 - **G3 — floating on/off.** Floating off: the capsule touches the
   screen edge; the shadow ring clips at the window edge on that side
   (expected). Floating on: the halo is visible in the 8 px gap.
 - **G4 — content growth.** Launch/close applications: the capsule
   widens/shrinks with the content (the S4.1 ladder, unchanged); the
   surface never shows a lag, tear or rectangular artifact while
-  resizing.
+  resizing (this is V8's geometry half — both rows must pass).
 
 ## Step 4 — interaction & performance spot checks
 
@@ -145,8 +192,11 @@ journalctl --user --since -2min | grep -i aerodock   # expected: no output
 - **P1 — idle CPU spot check.** With the dock idle for ~2 min:
   `pidstat -p $(pgrep -d, plasmashell) 5 5` — compare with the S3.6
   A-state record (tests/s3.6/results/). Expected: within noise of the
-  S4.1 baseline (the surface adds only static scene-graph nodes; no
-  animators, no timers). RSS growth from the surface: target < 1 MiB.
+  S4.1 baseline (the Canvas repaints ONLY on paintKey changes — a
+  resize or a tuning-property change; no animators, no timers, no
+  per-frame work while idle). Resizing the dock continuously should
+  cost only the repaint, not grow scene-graph nodes. RSS growth from
+  the surface: target < 1 MiB.
 - **J1 — journal.** After the full matrix:
   `journalctl --user --since -30min | grep -iE "aerodock|qml.*error"` —
   expected: no AeroDock lines, no QML errors from the package.
@@ -159,50 +209,59 @@ the supplied component's set):
 
 | Property (default) | Meaning | Range |
 | --- | --- | --- |
-| `glassTint: "#171b22"` | the glass tint identity (declared constant; the body colors come from the gradient stops) | fixed dark identity |
-| `glassOpacity: 0.94` | body translucency (scales every gradient stop's alpha) | 0.60–0.98 |
-| `radius: 25` | requested corner radius (clamped to half the shorter edge) | 8–48 |
-| `rimWidth: 1.0` / `rimOpacity: 0.34` | the single continuous perimeter rim | 1 px / 0.10–0.40 |
-| `bodyDepth: 1.0` | master opacity of the gradient body | 0–1 |
-| `upperReflection: 1.0` | the curved upper-left specular | 0–1.2 |
-| `sideReflection: 0.75` | the wide dim central reflection | 0–0.9 |
-| `lowerReflection: 0.55` | the lower bounce light | 0–1 |
-| `shadowOpacity: 1.0` | master multiplier of the shadow halo | 0–1 |
-| `shadowSpread1..3: 2/6/12` / `shadowAlpha1..3: 0.075/0.045/0.022` | the three soft halo bands (1 = innermost, strongest) | spreads ≥ 1, increasing; alphas ≤ 0.10, decreasing outward |
+| `glassTint: "#101012"` | the glass tint identity (declared constant) | fixed dark identity |
+| `glassOpacity` | 0.52 with a blur path active (`backdrop \|\| compositorBlur`), 0.90 without — the ternary IS the design | fixed by the blur mode |
+| `radius: 24` | requested corner radius (clamped to half the shorter edge) | 8–48 |
+| `rimOpacity: 0.50` / `rimWidth: 1.0` | the single hairline rim (gradient brightest top-left / bottom-right) | 0.10–0.60 / 1 px |
+| `bodyDepth: 1.0` | master of the inner highlight's opacity | 0–1 |
+| `upperReflection: 1.0` | the soft top light | 0–1.2 |
+| `sideReflection: 1.0` | the broad diagonal sheen | 0–0.9 |
+| `lowerReflection: 1.0` | the lowest top-light stop's mix | 0–1 |
+| `frost: 0.0` | kept for compatibility, unused by this edition | — |
+| `shadowOpacity: 1.0` | master multiplier of the ring shadow halo | 0–1 |
+| `shadowSpread1..3: 4/14/28` / `shadowAlpha1..3: 0.20/0.14/0.05` | the three ring-shadow layers (1 = innermost, strongest) | spreads ≥ 1, increasing; alphas decreasing outward |
+| `blurAmount: 1.0` | the IN-WINDOW backdrop blur strength (the `backdrop` path only — unused by the dock; the compositor's own blur is not tunable from QML) | 0–1 |
+| `compositorBlur` | the HOST's declaration that KWin blur-behind is enabled — set to `true` by main.qml, not a tuning knob | — |
+| `backdrop` | the host's in-window blur source item — never set by the dock (a Wayland panel cannot see the wallpaper) | — |
 
-Tuning guidance (per the component's own README): if the material
-is too bright, lower `upperReflection` and `rimOpacity` BEFORE
-lowering `glassOpacity`; if it looks too flat, raise
-`upperReflection` slightly (sensible maximum ≈ 1.2) or
-`sideReflection` (≈ 0.9), not the overall body opacity.
+Tuning guidance: if the glass is too bright, lower `upperReflection`
+then `rimOpacity` BEFORE `glassOpacity`; if it looks too flat, raise
+`bodyDepth` or `sideReflection` slightly. The translucency itself is
+governed by the blur MODE (0.52/0.90), not by a free alpha — do not
+hand-tune the ternary.
 
 Tuning round: edit the values → `kpackagetool6 --upgrade …` → restart
 plasmashell (Step 1 commands) → re-judge. To preview WITHOUT touching
-the live panel (a design aid — not a Plasma render):
+the live panel (a design aid — not a Plasma render; it SIMULATES the
+compositor blur by blurring the wallpaper region behind the capsule
+and also renders the no-blur fallback for comparison):
 
 ```bash
 python3 tests/s4.2/surface-preview.py      # needs python-pillow; writes previews/
 ```
 
-The generator parses the constants AND the whole layer stack
-(geometry, gradient stops, reflections, glint) FROM the shipped
-GlassSurface.qml, so the previews always match the implementation.
-To flatten the body to a uniform plate, tune the gradient stops
-inside the component; to remove the rim entirely, set `rimOpacity: 0`;
-to disable the shadow halo, set `shadowOpacity: 0`.
+The generator parses the tuning properties, the shadow-ring layer
+table and every Canvas gradient (geometry and stop coefficients) FROM
+the shipped GlassSurface.qml, so the previews always match the
+implementation; it also runs a scaling SELF-CHECK (the lower-edge
+light extent must grow with the dock width — a size-frozen light
+feature fails the run) and refuses to write previews if the parsed
+stack does not match the supplied edition.
 
 ## Rollback
 
-The stage touched no config keys (the schema is unchanged), so the
-rollback is purely the package:
+The stage touched no config keys (the schema is unchanged; the
+backgroundHints change lives in the package QML, not in any user
+config), so the rollback is purely the package:
 
 ```bash
-# from the PREVIOUS stage's tree (the accepted S4.1 checkout):
+# from the PREVIOUS stage's tree (the accepted edition-2 checkout):
 kpackagetool6 --type Plasma/Applet --upgrade panel/org.aerodock.panel
 systemctl --user restart plasma-plasmashell.service && sleep 5
 ```
 
-The S4.1 package is byte-identical to this stage's except the
-background block (see `git diff feature/aerodock-s4-1-responsive-geometry`
-in this tree for the exact delta). No plasmashellrc keys are written by
-AeroDock at any stage, so no config cleanup is needed.
+The edition-2 package differs from this stage's in the component, the
+`GlassSurface` instance (`compositorBlur: true`) and the
+`backgroundHints` line (see `git diff` in this tree for the exact
+delta). No plasmashellrc keys are written by AeroDock at any stage, so
+no config cleanup is needed.
