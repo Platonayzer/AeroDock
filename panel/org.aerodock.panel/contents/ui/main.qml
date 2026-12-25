@@ -71,21 +71,28 @@
     the row becomes a column, plan W7: render-correct, polish D11).
 
     Surface, stage S4.2 — the Liquid Glass surface (the S4 research
-    § 4.3 Option A; component edition 2026-12-24: the visual design is
-    the supplied standalone component, integrated as the authoritative
-    implementation — the earlier first-edition framed look and the
-    2026-12-23 refinement are documented in S4.2_REPORT.md and
-    S4.2_VISUAL_REFINEMENT_REPORT.md, superseded by
-    GLASS_COMPONENT_INTEGRATION_REPORT.md). The integrated component
-    contents/ui/GlassSurface.qml (a pure-QtQuick leaf; the host owns
-    geometry and stacking) draws ONE coherent glass material: a single
-    translucent dark body (#272a30 @ 0.84) carrying exactly ONE 1 px
-    perimeter contour (white @ 0.19 — the single unified boundary, not
-    a floating stripe and not a nested outline), plus a soft external
-    contact shadow of three broad, low-alpha border-only bands grown
-    12/6/2 px around the capsule (0.015/0.025/0.035 black — one soft
-    halo, not multiple frames). All FLAT uniform-alpha QML primitives
-    (no gradients, no shaders, no layers, no effects).
+    § 4.3 Option A; component edition 2, 2026-12-24, the glossy /
+    viscous material: the supplied standalone component is the
+    authoritative implementation — it replaces the first component
+    edition, which rendered as a flat grey plate (a uniform
+    translucency with no material depth — the user's reported
+    defect; the earlier first-edition framed look and the 2026-12-23
+    refinement are documented in S4.2_REPORT.md and
+    S4.2_VISUAL_REFINEMENT_REPORT.md; the component editions are
+    documented in GLASS_COMPONENT_INTEGRATION_REPORT.md). The
+    integrated component contents/ui/GlassSurface.qml (a
+    pure-QtQuick leaf; the host owns geometry and stacking) draws
+    ONE coherent glass material with layered depth: a dark
+    multi-stop vertical glass body (six gradient stops around the
+    0.94 glassOpacity core), three broad CURVED translucent gradient
+    reflections (upper-left, wide central, lower bounce — the
+    fluidity and the gloss), ONE continuous light perimeter contour
+    (0.82/0.88/0.98 @ 0.34) plus a restrained lower-edge glint, and
+    a soft external contact shadow of three broad low-alpha
+    border-only bands grown 12/6/2 px around the capsule
+    (0.022/0.045/0.075 black — one soft halo, not multiple frames).
+    All QtQuick primitives only (Rectangle + Gradient; no shaders,
+    no effects, no layers, no timers, no images).
     NO compositor blur: with NoBackground, PanelView::updateMask()
     explicitly disables blur-behind and background contrast for this
     window (verified, plasma-workspace 6.8.4
@@ -337,15 +344,15 @@ ContainmentItem {
     readonly property int spacingFloor: 2   // uniform tile-gap compression floor
     readonly property int edgeSafety: 24     // screen-edge safety margin, per side (candidate)
     readonly property int emptyEdge: 128     // D3: empty-capsule length (~8 gridUnit; tuning candidate)
-    // S4.2 (2026-12-23; component edition 2026-12-24): the S2.4
+    // S4.2 (2026-12-23; component edition 2, 2026-12-24): the S2.4
     // background constants (dockBackgroundColor, dockBackgroundOpacity,
     // dockCornerRadius) moved into GlassSurface.qml — the surface's
-    // radius/opacity/rim/shadow tuning lives at the ONE tuning point the
-    // plan § S4.2 prescribes (the component's named properties). The
-    // accepted S2 radius CLAMP is unchanged (the component's
-    // effectiveRadius caps the requested radius at half the shorter
-    // edge; the supplied component's default radius is 24 — see
-    // GlassSurface.qml).
+    // radius/opacity/rim/reflection/shadow tuning lives at the ONE
+    // tuning point the plan § S4.2 prescribes (the component's named
+    // properties). The accepted S2 radius CLAMP is unchanged (the
+    // component's effectiveRadius caps the requested radius at half
+    // the shorter edge; the supplied component's default radius is
+    // 25 — see GlassSurface.qml).
 
     // ---- Adaptive tile edge (S2-KIT-V3, user report 2026-12-02) -------------
     // The tile size follows the panel THICKNESS axis instead of being a
@@ -525,15 +532,17 @@ ContainmentItem {
     // shadow bands paint into that transparent ring of window space
     // (nothing in the shell's Panel.qml clips them; see
     // GlassSurface.qml).
-    // S4.2 (component edition 2026-12-24): the S2/S3 single Rectangle
-    // is drawn by the supplied standalone GlassSurface component
-    // (research § 4.3 Option A: ONE translucent dark body carrying
-    // ONE 1 px perimeter contour, plus a three-band soft external
-    // shadow halo; NO compositor blur — NoBackground disables it at
-    // the PanelView level, verified). All tuning lives in the
-    // component; the geometry contract did NOT change: anchors.fill
-    // of the containment, the radius clamp at half the shorter edge,
-    // no input handling, painted before the dock content below.
+    // S4.2 (component edition 2, 2026-12-24 — the glossy / viscous
+    // material): the S2/S3 single Rectangle is drawn by the supplied
+    // standalone GlassSurface component (research § 4.3 Option A:
+    // a dark multi-stop gradient glass body, three curved gradient
+    // reflections, ONE continuous perimeter contour and a three-band
+    // soft external shadow halo; NO compositor blur — NoBackground
+    // disables it at the PanelView level, verified). All tuning lives
+    // in the component; the geometry contract did NOT change:
+    // anchors.fill of the containment, the radius clamp at half the
+    // shorter edge, no input handling, painted before the dock
+    // content below.
     GlassSurface {
         id: dockBackground
 

@@ -6,24 +6,27 @@ TARGET MACHINE (Manjaro / Plasma 6 / Wayland); the authoring
 environment has no Plasma session, so **every row below starts NOT
 TESTED** and is closed only by running it here.
 
-**Component integration edition (2026-12-24).** The shipped visual
-design is the SUPPLIED standalone `GlassSurface.qml` — the
-authoritative implementation, integrated as-is (byte-identical; see
-`GLASS_COMPONENT_INTEGRATION_REPORT.md`). The first edition rendered
-as a framed panel — a 1 px outline, a second light line 2 px inside,
-a floating 2 px highlight stripe near the top and shadow steps strong
-enough to read as contours (the reported "triple outline"); the
-second edition replaced them with a wash ramp. The integrated
-component is ONE coherent glass material:
+**Component integration edition 2 (2026-12-24, the glossy / viscous
+material).** The shipped visual design is the SUPPLIED standalone
+`GlassSurface.qml` — the authoritative implementation, integrated
+as-is (verbatim; see `GLASS_COMPONENT_INTEGRATION_REPORT.md`).
+Component edition 1 rendered as a flat grey plate (one uniform fill
+with no material depth — the reported defect); the earlier
+in-house editions (the first edition's framed look, the second
+edition's wash ramp) are superseded with it. The integrated
+component is ONE coherent glass material with layered depth:
 
-- `contents/ui/GlassSurface.qml` (the supplied component) — the three
-  broad low-alpha border-only shadow bands (2/6/12 px at
-  0.035/0.025/0.015 black, gated by one `shadowOpacity` master — one
-  soft halo, not multiple frames), and the single translucent dark
-  body (`#272a30` @ 0.84) carrying exactly ONE 1 px perimeter rim
-  (white @ 0.19 — the single unified boundary). No wash ramp, no
-  separate top line, no nested outline; every tuning value is still
-  ONE named property (§ Tuning).
+- `contents/ui/GlassSurface.qml` (the supplied component) — a dark
+  multi-stop vertical glass body (six gradient stops around the
+  0.94-opacity core — the volume), three broad CURVED translucent
+  gradient reflections (upper-left, wide central, lower bounce — the
+  fluidity and the gloss), ONE continuous light perimeter rim
+  (`0.82/0.88/0.98` @ 0.34, plus a restrained partial-width glint at
+  the LOWER edge — never a full-width top stripe), over three broad
+  low-alpha border-only shadow bands (2/6/12 px at
+  0.075/0.045/0.022 black, gated by one `shadowOpacity` master — one
+  soft halo, not multiple frames). Rectangle + Gradient only; every
+  tuning value is still ONE named property (§ Tuning).
 - `contents/ui/main.qml` — unchanged geometry: the same
   `GlassSurface { id: dockBackground; anchors.fill: parent }`
   instance, painted before the content; the radius clamp at half the
@@ -31,10 +34,10 @@ component is ONE coherent glass material:
 
 What the stage still deliberately does NOT do: no compositor blur
 (verified unavailable — `NoBackground` makes PanelView disable
-blur-behind for this window; the translucency is the documented
-fallback, NOT real blur), no texture layer (omitted with reasons —
-see S4.2_VISUAL_REFINEMENT_REPORT.md), no settings/config keys, no
-icon/indicator/menu changes.
+blur-behind for this window; the gradient material is a lightweight
+approximation, NOT real blur/refraction), no texture layer (omitted
+with reasons — see S4.2_VISUAL_REFINEMENT_REPORT.md), no
+settings/config keys, no icon/indicator/menu changes.
 
 Statuses: `PASS` / `FAIL` / `NOT TESTED` — record the result of every
 row in `tests/s4.2/results/results.md` (git-ignored, same convention
@@ -73,13 +76,16 @@ journalctl --user --since -2min | grep -i aerodock   # expected: no output
 
 - **V1 — the integrated material.** At each display scaling
   (100 % / 150 % / 200 % — System Settings → Display → Scale):
-  the capsule reads as a single piece of dark glass — ONE translucent
-  body, ONE thin perimeter rim hugging the silhouette, a soft dark
-  halo around the capsule, and NO other lines (no outline floating
-  inside, no inner contour line, no horizontal stripe at the top —
-  the previous triple-outline defect must be gone). Corners are
-  cleanly rounded (no rectangular background sticking out, no seams,
-  no clipping artifacts, crisp rendering at every radius).
+  the capsule reads as ONE piece of dark glossy glass — a
+  multi-stop gradient body with visible depth (brighter glass edge,
+  darker core), soft curved reflections (upper-left, central, lower
+  bounce — NOT straight horizontal stripes), ONE thin continuous
+  perimeter rim hugging the silhouette, and a soft dark halo around
+  the capsule; NO other lines (no outline floating inside, no inner
+  contour line, no full-width horizontal stripe — the previous
+  triple-outline and flat-plate defects must both be gone). Corners
+  are cleanly rounded (no rectangular background sticking out, no
+  seams, no clipping artifacts, crisp rendering at every radius).
 - **V2 — wallpaper independence.** Set three very different wallpapers
   (very dark, mid-color, bright). The material stays the same (same
   tint, same rim, same halo); the wallpaper shows through subtly and
@@ -102,10 +108,12 @@ journalctl --user --since -2min | grep -i aerodock   # expected: no output
   the one-item dock with no flash and no visual pop.
 - **V6 — user visual sign-off on the tuned set.** After any tuning
   rounds (§ Tuning below), confirm the final look is accepted: one
-  dark translucent glass body, one subtle perimeter rim, one soft
-  shadow halo — the primary acceptance criterion of the integration
-  (the dock uses the supplied component as-is). The defaults shipped
-  are the supplied component's (previews in `tests/s4.2/previews/`).
+  dark glossy glass capsule with material depth (the multi-stop
+  body gradient), fluid curved reflections, one subtle continuous
+  perimeter rim and one soft shadow halo — the primary acceptance
+  criterion of the integration (the dock uses the supplied component
+  as-is; NOT a flat grey plate). The defaults shipped are the
+  supplied component's (previews in `tests/s4.2/previews/`).
 
 ## Step 3 — geometry & orientation regression (the surface follows the dock)
 
@@ -151,13 +159,22 @@ the supplied component's set):
 
 | Property (default) | Meaning | Range |
 | --- | --- | --- |
-| `glassTint: "#272a30"` | the glass tint | fixed dark identity |
-| `glassOpacity: 0.84` | body translucency | 0.60–0.90 |
-| `radius: 24` | requested corner radius (clamped to half the shorter edge) | 8–48 |
-| `rimWidth: 1.0` / `rimOpacity: 0.19` | the single perimeter rim | 1 px / 0.10–0.40 |
+| `glassTint: "#171b22"` | the glass tint identity (declared constant; the body colors come from the gradient stops) | fixed dark identity |
+| `glassOpacity: 0.94` | body translucency (scales every gradient stop's alpha) | 0.60–0.98 |
+| `radius: 25` | requested corner radius (clamped to half the shorter edge) | 8–48 |
+| `rimWidth: 1.0` / `rimOpacity: 0.34` | the single continuous perimeter rim | 1 px / 0.10–0.40 |
+| `bodyDepth: 1.0` | master opacity of the gradient body | 0–1 |
+| `upperReflection: 1.0` | the curved upper-left specular | 0–1.2 |
+| `sideReflection: 0.75` | the wide dim central reflection | 0–0.9 |
+| `lowerReflection: 0.55` | the lower bounce light | 0–1 |
 | `shadowOpacity: 1.0` | master multiplier of the shadow halo | 0–1 |
-| `shadowSpread1..3: 2/6/12` / `shadowAlpha1..3: 0.035/0.025/0.015` | the three soft halo bands (1 = innermost) | spreads ≥ 1, increasing; alphas ≤ 0.10 |
-| `depthOpacity: 0.035` | optional subtle material depth (declared, low contrast) | ≤ 0.08 |
+| `shadowSpread1..3: 2/6/12` / `shadowAlpha1..3: 0.075/0.045/0.022` | the three soft halo bands (1 = innermost, strongest) | spreads ≥ 1, increasing; alphas ≤ 0.10, decreasing outward |
+
+Tuning guidance (per the component's own README): if the material
+is too bright, lower `upperReflection` and `rimOpacity` BEFORE
+lowering `glassOpacity`; if it looks too flat, raise
+`upperReflection` slightly (sensible maximum ≈ 1.2) or
+`sideReflection` (≈ 0.9), not the overall body opacity.
 
 Tuning round: edit the values → `kpackagetool6 --upgrade …` → restart
 plasmashell (Step 1 commands) → re-judge. To preview WITHOUT touching
@@ -167,10 +184,12 @@ the live panel (a design aid — not a Plasma render):
 python3 tests/s4.2/surface-preview.py      # needs python-pillow; writes previews/
 ```
 
-The generator parses the constants FROM the shipped GlassSurface.qml,
-so the previews always match the implementation. To remove the rim
-entirely, set `rimOpacity: 0`; to disable the shadow halo, set
-`shadowOpacity: 0`.
+The generator parses the constants AND the whole layer stack
+(geometry, gradient stops, reflections, glint) FROM the shipped
+GlassSurface.qml, so the previews always match the implementation.
+To flatten the body to a uniform plate, tune the gradient stops
+inside the component; to remove the rim entirely, set `rimOpacity: 0`;
+to disable the shadow halo, set `shadowOpacity: 0`.
 
 ## Rollback
 

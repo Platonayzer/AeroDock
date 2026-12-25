@@ -2888,13 +2888,13 @@ if s41_report_path.is_file():
 # ======================================================================
 # The stage contract (S4_IMPLEMENTATION_PLAN § S4.2): the S2/S3 inline
 # background Rectangle is replaced by the component
-# contents/ui/GlassSurface.qml — a flat, uniformly translucent stack
-# drawn ONLY with QtQuick primitives (Rectangle + radius + border; the
-# plan's "QML primitives only" API list), carrying every tuning
-# parameter as ONE named property set (the plan's single tuning
-# point). NO compositor blur — the verified fact: with the NoBackground
-# hint (kept), PanelView::updateMask() explicitly disables blur-behind
-# and background contrast for this window (plasma-workspace 6.8.4
+# contents/ui/GlassSurface.qml — drawn ONLY with QtQuick primitives
+# (Rectangle + radius + border + Gradient; the plan's "QML primitives
+# only" API list), carrying every tuning parameter as ONE named
+# property set (the plan's single tuning point). NO compositor blur —
+# the verified fact: with the NoBackground hint (kept),
+# PanelView::updateMask() explicitly disables blur-behind and
+# background contrast for this window (plasma-workspace 6.8.4
 # panelview.cpp:1378-1382, re-verified against 6.7.5), so the
 # translucency IS the documented fallback the brief sanctioned; no
 # real-blur claim is pinned or made. No effects, shaders, layers,
@@ -2908,17 +2908,26 @@ if s41_report_path.is_file():
 # component joins the single-model / no-timer / no-network /
 # no-stored-index pins).
 #
-# COMPONENT INTEGRATION EDITION (2026-12-24): the shipped visual
-# design is the SUPPLIED standalone component (the authoritative
-# implementation, integrated as-is; GLASS_COMPONENT_INTEGRATION_
-# REPORT.md documents the integration). Its stack: ONE translucent
-# glass body (glassTint x glassOpacity) carrying exactly ONE 1 px
-# perimeter contour (the single unified boundary — rimWidth/
-# rimOpacity) and ONE soft external shadow halo of three broad
-# low-alpha border-only bands (shadowSpread1..3 x shadowAlpha1..3,
-# master shadowOpacity) grown around the capsule. The S4.2-03/05
-# pins below describe THIS stack; the host-integration pins
-# (S4.2-06/07) are edition-independent.
+# COMPONENT INTEGRATION EDITION 2 (2026-12-24, the glossy / viscous
+# material): the shipped visual design is the SUPPLIED standalone
+# component (the authoritative implementation, integrated as-is;
+# GLASS_COMPONENT_INTEGRATION_REPORT.md documents the integration).
+# It replaces component edition 1, which rendered as a flat grey
+# plate (one uniform fill, no material depth — the user's reported
+# defect). DATED AMENDMENT: the primitive set now includes Rectangle
+# gradients (the supplied component's material treatment — still
+# pure QtQuick, still no shaders/effects/layers/timers/images); the
+# "flat, uniformly translucent stack" wording of the original stage
+# contract is superseded accordingly. The edition-2 stack, in paint
+# order: the three broad low-alpha border-only shadow bands
+# (shadowSpread1..3 x shadowAlpha1..3, master shadowOpacity) grown
+# around the capsule; the dark multi-stop vertical glass body (six
+# GradientStops scaled by glassOpacity, opacity bodyDepth); three
+# curved translucent gradient reflections (upperReflection /
+# sideReflection / lowerReflection); ONE continuous perimeter rim
+# (rimWidth x rimOpacity); a restrained lower-edge glint. The
+# S4.2-03/05 pins below describe THIS stack; the host-integration
+# pins (S4.2-06/07) are edition-independent.
 
 S42_GLASS_QML = PANEL_UI_DIR / "GlassSurface.qml"
 S42_DIR = ROOT / "tests" / "s4.2"
@@ -2972,22 +2981,25 @@ if S42_GLASS_QML.is_file():
               f"S4.2-02 GlassSurface is a self-contained leaf "
               f"(no host reference '{tok42}')")
 
-    # S4.2-03: the INTEGRATED component stack (2026-12-24, the supplied
-    # standalone component — the authoritative visual implementation;
-    # the first edition's framed look and the second edition's wash
-    # ramp are both superseded) — exactly four flat Rectangles of the
-    # one coherent material, in paint order: the three border-only
-    # shadow bands (outermost first), then the glass body with its rim.
-    check(s42_raw.count("Rectangle {") == 4,
-          "S4.2-03 the stack is exactly 4 Rectangles "
-          "(3 shadow bands + the glass body)",
+    # S4.2-03: the INTEGRATED component stack (edition 2, 2026-12-24,
+    # the supplied glossy/viscous component — the authoritative visual
+    # implementation; the first edition's framed look, the second
+    # edition's wash ramp and component edition 1's flat grey plate are
+    # all superseded) — exactly NINE flat Rectangles of one coherent
+    # material, in paint order: the three border-only shadow bands
+    # (outermost first), the multi-stop gradient glass body, the three
+    # curved gradient reflections, the single continuous rim, and the
+    # lower-edge glint.
+    check(s42_raw.count("Rectangle {") == 9,
+          "S4.2-03 the stack is exactly 9 Rectangles "
+          "(3 shadow bands + glass body + 3 reflections + rim + glint)",
           str(s42_raw.count("Rectangle {")))
-    check(s42_raw.count('color: "transparent"') == 3,
+    check(s42_raw.count('color: "transparent"') == 4,
           "S4.2-03 border-only layers keep transparent fills "
-          "(the 3 shadow bands)")
-    check(len(re.findall(r"border\.color: Qt\.rgba\(0, 0, 0, "
-                         r"root\.shadowAlpha[1-3] \* root\.shadowOpacity\)",
-                         s42_raw)) == 3,
+          "(the 3 shadow bands + the rim)")
+    check(len(re.findall(r"border\.color: Qt\.rgba\(0(?:\.0)?, 0(?:\.0)?, "
+                         r"0(?:\.0)?,\s*root\.shadowAlpha[1-3] \* "
+                         r"root\.shadowOpacity\)", s42_raw)) == 3,
           "S4.2-03 the three shadow bands are black border-only rects "
           "(each gated by the shadowOpacity master)")
     check(s42_raw.count("border.width: root.shadowSpread") == 3
@@ -2997,17 +3009,47 @@ if S42_GLASS_QML.is_file():
                             "root.shadowSpread") == 3,
           "S4.2-03 every band grows around the capsule (size, radius, "
           "border width tied to its shadowSpread)")
-    check("color: Qt.rgba(root.glassTint.r" in s42_raw,
-          "S4.2-03 the glass body composes glassTint x glassOpacity")
+    # the material: the body is a multi-stop VERTICAL gradient whose
+    # stop alphas carry the glassOpacity master (edition 2's dated
+    # amendment: Rectangle gradients are sanctioned primitives).
+    check(s42_raw.count("gradient: Gradient {") == 5,
+          "S4.2-03 exactly 5 gradients (body + 3 reflections + glint)",
+          str(s42_raw.count("gradient: Gradient {")))
+    check(s42_raw.count("GradientStop {") == 20,
+          "S4.2-03 the gradient stop count is exactly 20 "
+          "(6 body + 4 + 4 + 3 reflections + 3 glint)",
+          str(s42_raw.count("GradientStop {")))
+    check(s42_raw.count("orientation: Gradient.Vertical") == 4
+          and s42_raw.count("orientation: Gradient.Horizontal") == 1,
+          "S4.2-03 the body/reflection gradients are vertical; only the "
+          "glint fades horizontally")
+    check("opacity: root.bodyDepth" in s42_raw
+          and s42_raw.count("root.glassOpacity") >= 6,
+          "S4.2-03 the glass body composes glassOpacity into its stop "
+          "alphas (body gated by bodyDepth)")
+    for refl42 in ("upperReflection", "sideReflection", "lowerReflection"):
+        check(f"opacity: root.{refl42}" in s42_raw,
+              f"S4.2-03 the '{refl42}' reflection is gated by its own "
+              f"tuning property")
+    check(s42_raw.count("rotation:") == 2,
+          "S4.2-03 exactly two reflections are rotated (curved, fluid "
+          "reflections — not straight stripes)",
+          str(s42_raw.count("rotation:")))
     # THE INTEGRATION CONTRACT: exactly ONE light border in the whole
-    # component — the body's own perimeter rim (the single unified
-    # boundary). No wash ramp, no separate rim rect, no floating top
-    # stripe, no nested outline: every prior-edition extra layer is
-    # gone, and the component ships exactly what the reference shows.
-    check(s42_raw.count("border.color: Qt.rgba(1, 1, 1") == 1
-          and "border.width: root.rimWidth" in s42_raw,
-          "S4.2-03 exactly ONE light border: the body's perimeter rim "
-          "(the single unified boundary — no nested outline)")
+    # component — the single continuous perimeter rim. No nested
+    # outline, no separate rim rect behind/inset, no floating top
+    # stripe; the only specular accent is the partial-width LOWER-edge
+    # glint.
+    check(s42_raw.count("border.color: Qt.rgba(0.82, 0.88, 0.98, "
+                        "root.rimOpacity)") == 1
+          and s42_raw.count("border.width: root.rimWidth") == 1,
+          "S4.2-03 exactly ONE light border: the continuous perimeter "
+          "rim (the single unified boundary — no nested outline)")
+    check("y: root.height - root.rimWidth - 1" in s42_raw
+          and "width: root.width * 0.42" in s42_raw
+          and "Math.max(1, root.rimWidth)" in s42_raw,
+          "S4.2-03 the only glint sits at the LOWER edge, partial width "
+          "(never a full-width top stripe)")
     check("anchors.horizontalCenter" not in s42_raw
           and "anchors.topMargin" not in s42_raw,
           "S4.2-03 no separate rim rect and no wash steps (no floating "
@@ -3016,7 +3058,8 @@ if S42_GLASS_QML.is_file():
                    "highlightInset", "highlightY", "highlightHeight",
                    "highlightOpacity", "shadowAlphaNear", "shadowGrowNear",
                    "washAlpha", "washTop", "rimInset", "shadowGrow",
-                   "surfaceColor", "surfaceOpacity", "cornerRadius"):
+                   "surfaceColor", "surfaceOpacity", "cornerRadius",
+                   "depthOpacity"):
         check(gone42 not in s42_raw,
               f"S4.2-03 the prior-edition API '{gone42}' is fully "
               f"removed (no renamed residue)")
@@ -3024,13 +3067,17 @@ if S42_GLASS_QML.is_file():
           "S4.2-03 the accepted S2 radius clamp is preserved "
           "(effectiveRadius caps at half the shorter edge)")
     _i42 = [s42_raw.find(m) for m in (
-        "border.color: Qt.rgba(0, 0, 0, root.shadowAlpha3",
-        "color: Qt.rgba(root.glassTint.r",
-        "border.color: Qt.rgba(1, 1, 1, root.rimOpacity)")]
+        "root.shadowAlpha3 * root.shadowOpacity",
+        "id: glassBody",
+        "opacity: root.upperReflection",
+        "opacity: root.sideReflection",
+        "opacity: root.lowerReflection",
+        "border.color: Qt.rgba(0.82, 0.88, 0.98, root.rimOpacity)",
+        "y: root.height - root.rimWidth - 1")]
     check(all(i != -1 for i in _i42)
           and _i42 == sorted(_i42),
-          "S4.2-03 paint order: shadow bands -> glass body (with rim) "
-          "(bottom to top)")
+          "S4.2-03 paint order: shadow bands -> glass body -> the three "
+          "reflections -> rim -> glint (bottom to top)")
 
     # S4.2-04: the technique bans over the surface (the S4-wide static
     # ban list — plus the plan's "no Image / no texture asset" route).
@@ -3057,10 +3104,12 @@ if S42_GLASS_QML.is_file():
     S42_PROPS = {
         "glassTint": "color", "glassOpacity": "real",
         "radius": "real", "rimWidth": "real", "rimOpacity": "real",
+        "bodyDepth": "real", "upperReflection": "real",
+        "lowerReflection": "real", "sideReflection": "real",
         "shadowOpacity": "real", "shadowAlpha1": "real",
         "shadowAlpha2": "real", "shadowAlpha3": "real",
         "shadowSpread1": "int", "shadowSpread2": "int",
-        "shadowSpread3": "int", "depthOpacity": "real",
+        "shadowSpread3": "int",
     }
     s42_vals = {}
     for name42, typ42 in S42_PROPS.items():
@@ -3079,15 +3128,27 @@ if S42_GLASS_QML.is_file():
               f"range [{lo42}, {hi42}]")
 
     if s42_vals:
-        _r42("glassOpacity", 0.60, 0.90)
+        # edition 2 (the glossy/viscous material): a DARKER body at a
+        # HIGHER opacity than edition 1's flat plate (0.94 vs 0.84) —
+        # the gradients, not the fill alpha, carry the depth now
+        _r42("glassOpacity", 0.60, 0.98)
         _r42("radius", 8, 48)       # sanity window; effectiveRadius clamps
         _r42("rimOpacity", 0.10, 0.40)
         _r42("shadowOpacity", 0.0, 1.0)
-        _r42("depthOpacity", 0.0, 0.08)
+        _r42("bodyDepth", 0.0, 1.0)
+        # the README's sensible windows for the reflection mix
+        _r42("upperReflection", 0.0, 1.2)
+        _r42("lowerReflection", 0.0, 1.0)
+        _r42("sideReflection", 0.0, 0.9)
         for a42 in ("shadowAlpha1", "shadowAlpha2", "shadowAlpha3"):
             # low-alpha bands: the cumulative falloff must never read
             # as contour lines (the first edition's defect)
             _r42(a42, 0.005, 0.10)
+        s42a = [float(s42_vals.get(a, 0)) for a in
+                ("shadowAlpha1", "shadowAlpha2", "shadowAlpha3")]
+        check(s42a[0] > s42a[1] > s42a[2],
+              "S4.2-05 the halo alpha falls strictly outward "
+              "(innermost band strongest — one merged halo)")
         s42s = [int(float(s42_vals.get(s, 0))) for s in
                 ("shadowSpread1", "shadowSpread2", "shadowSpread3")]
         check(s42s[0] >= 1 and s42s[1] > s42s[0] and s42s[2] > s42s[1],
@@ -3125,7 +3186,11 @@ if S42_GLASS_QML.is_file():
           "S4.2-06 the instance sets no own geometry (follows the parent)")
     check("glassOpacity" not in _glass_block42
           and "radius" not in _glass_block42
-          and "rimOpacity" not in _glass_block42,
+          and "rimOpacity" not in _glass_block42
+          and "bodyDepth" not in _glass_block42
+          and "upperReflection" not in _glass_block42
+          and "sideReflection" not in _glass_block42
+          and "lowerReflection" not in _glass_block42,
           "S4.2-06 the instance overrides no tuning property "
           "(the component defaults ARE the stage set)")
     check(s42_main_raw.find("GlassSurface {") != -1
@@ -3225,15 +3290,17 @@ if s42_ref_report_path.is_file():
           "S4.2-13 S4.2_VISUAL_REFINEMENT_REPORT.md states one of the "
           "four verdicts")
 
-# S4.2-14: the COMPONENT INTEGRATION report contract (the 2026-12-24
-# edition) — the supplied standalone component is the authoritative
-# visual implementation; the report records the verbatim swap, the
-# preserved host contract (geometry/stacking/no-input) and the honest
-# verification split (static vs Plasma runtime).
+# S4.2-14: the COMPONENT INTEGRATION report contract (edition 2,
+# 2026-12-24, the glossy / viscous material) — the supplied standalone
+# component is the authoritative visual implementation; the report
+# records the verbatim swap, the preserved host contract
+# (geometry/stacking/no-input) and the honest verification split
+# (static vs Plasma runtime).
 s42_int_report_path = ROOT / "GLASS_COMPONENT_INTEGRATION_REPORT.md"
 if s42_int_report_path.is_file():
     int42 = read(s42_int_report_path)
     for marker42 in ("GlassSurface", "dockBackground", "verbatim",
+                     "glossy", "viscous", "reflection", "gradient",
                      "Files changed", "Static", "Automated",
                      "NOT TESTED", "USER CONFIRMATION", "blur",
                      "Rollback", "no input", "shadow"):
